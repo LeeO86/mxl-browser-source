@@ -31,8 +31,9 @@ namespace mbs::mxlio
     DomainSetup prepareDomain(std::string const& root, std::string const& dir, std::string const& wantedId, std::string const& label,
         std::uint64_t historyNs, bool requireTmpfs);
 
-    /// Removes the own domain directory; refuses the root and mirror domains. Returns false when refused.
-    bool removeDomain(std::string const& root, std::string const& dir);
+    /// Removes the own domain directory; refuses the root, mirror domains, a directory whose
+    /// domain_def.json does not have `ownId`, and one with another domain inside. Returns false when refused.
+    bool removeDomain(std::string const& root, std::string const& dir, std::string const& ownId);
 
     /// Raises RLIMIT_NOFILE to its hard limit (MXL keeps one descriptor per grain).
     void raiseFileLimit();

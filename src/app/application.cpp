@@ -221,7 +221,7 @@ namespace mbs::app
         {
             _outputs.reset();
             _domain.reset();
-            mxlio::removeDomain(_cfg.mxlScanPath, _domainDir); // logs domain_removed
+            mxlio::removeDomain(_cfg.mxlScanPath, _domainDir, _cfg.mxlOutputDomainId.empty() ? _ids.domain : _cfg.mxlOutputDomainId); // logs domain_removed
         }
         log::info("stopped", {{"exit_code", 143}});
         return 143;
@@ -307,7 +307,10 @@ namespace mbs::app
         try
         {
             _domain = std::make_unique<mxlio::Domain>(_domainDir);
-            _domain->garbageCollect();
+            if (!setup.mismatch)
+            {
+                _domain->garbageCollect(); // only in the own domain
+            }
             auto const label = _cfg.label;
             mxlio::VideoFlowParams video;
             video.id = uuid(_ids.videoFlow);

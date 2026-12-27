@@ -52,6 +52,36 @@ TEST_CASE("the own domain must be on a tmpfs: the root or the domain directory")
     fs::remove_all(disk);
 }
 
+TEST_CASE("only the own domain is removed")
+{
+    fs::path const root = "/dev/shm/mbs-remove-" + std::to_string(::getpid());
+    fs::create_directories(root);
+    std::string const own = "2e3021a6-6093-5d97-a25d-341aade2db6a";
+    std::string const other = "7d1f3a52-0a0e-5d3c-8f0e-6d0f3a1b2c4d";
+    auto const make = [&](fs::path const& dir, std::string const& id) { (void)prepareDomain(root.string(), dir.string(), id, "t", 200'000'000, true); };
+
+    make(root / "a", own);
+    CHECK(removeDomain(root.string(), (root / "a").string(), own));
+    CHECK_FALSE(fs::exists(root / "a"));
+    CHECK_FALSE(removeDomain(root.string(), (root / "a").string(), own)); // already gone
+
+    make(root / "b", other); // another id
+    CHECK_FALSE(removeDomain(root.string(), (root / "b").string(), own));
+    CHECK(fs::exists(root / "b" / "domain_def.json"));
+
+    make(root / "c", own); // another domain inside
+    make(root / "c" / "inner", other);
+    CHECK_FALSE(removeDomain(root.string(), (root / "c").string(), own));
+    CHECK(fs::exists(root / "c" / "inner" / "domain_def.json"));
+
+    make(root / "d", own); // a mirror
+    std::ofstream(root / "d" / "x-mxl-fabrics-agent.mirror") << "x";
+    CHECK_FALSE(removeDomain(root.string(), (root / "d").string(), own));
+    CHECK_FALSE(removeDomain(root.string(), root.string(), own));
+    CHECK(fs::exists(root / "d"));
+    fs::remove_all(root);
+}
+
 TEST_CASE("Chromium's histogram directory is per instance, and the link to it is made step by step")
 {
     // Per NMOS seed and uid; a seed is never a path.
