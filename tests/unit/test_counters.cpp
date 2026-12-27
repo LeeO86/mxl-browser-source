@@ -54,6 +54,19 @@ TEST_CASE("the event counters are on /metrics at 0 from the start")
     CHECK(has(m.render(), "p_page_hangs_total 1"));
 }
 
+TEST_CASE("large values are not rounded on /metrics")
+{
+    util::Metrics m("p_");
+    m.setCounter("grains_total", {}, 12'345'678);
+    m.set("level", {}, 0.1);
+    m.observe("wait_seconds", {}, 1'234'567.25);
+    auto const text = m.render();
+    CHECK(has(text, "p_grains_total 12345678"));
+    CHECK(has(text, "p_level 0.1"));
+    CHECK(has(text, "p_wait_seconds_sum 1234567.25"));
+    CHECK(has(text, "p_wait_seconds_bucket{le=\"+Inf\"} 1"));
+}
+
 TEST_CASE("the interaction counters start at 0 for every type and result")
 {
     NoPage page;
