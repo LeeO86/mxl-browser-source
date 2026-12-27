@@ -552,6 +552,10 @@ namespace mbs::app
         rs.serviceWorkers = _cfg.serviceWorkers;
         rs.extraFlags = _cfg.chromiumFlagsAppend;
         rs.templatesDir = _cfg.templatesDir;
+        rs.onGpuProcessRestart = [this] {
+            log::warn("gpu_process_restarted", {});
+            _metrics.inc("gpu_process_crashes_total");
+        };
         rs.ografPackagesDir = _ografLibrary->packagesDir();
         rs.ografPages = {{"/renderer/index.html", std::string(webui::OgrafRendererHtml())}, {"/renderer/layer.html", std::string(webui::OgrafLayerHtml())}};
         std::string switches;

@@ -19,7 +19,7 @@ namespace mbs::ops
 
     void startCounters(util::Metrics& m, bool audio)
     {
-        for (auto const* name : {"page_hangs_total", "popups_blocked_total", "downloads_blocked_total", "preview_frames_total", "preview_frames_dropped_total", "mxl_flows_recreated_total"})
+        for (auto const* name : {"page_hangs_total", "gpu_process_crashes_total", "popups_blocked_total", "downloads_blocked_total", "preview_frames_total", "preview_frames_dropped_total", "mxl_flows_recreated_total"})
         {
             m.inc(name, {}, 0);
         }

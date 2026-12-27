@@ -44,6 +44,7 @@ namespace mbs::cef
         std::vector<std::string> extraFlags; // BROWSER_CHROMIUM_FLAGS_APPEND, appended
         std::string templatesDir;         // served at https://templates.local/
         std::string ografPackagesDir;     // served at https://ograf.local/packages/
+        std::function<void()> onGpuProcessRestart; // the GPU process ended and Chromium starts it again; any thread
         std::map<std::string, std::string> ografPages; // path → HTML at https://ograf.local/ (the renderer)
     };
 
