@@ -585,6 +585,7 @@ namespace mbs::engine
         // (docker --ulimit rtprio=10) for the non-root user, or an effective CAP_SYS_NICE.
         sched_param param{};
         param.sched_priority = kTickPriority;
+        bool realtime = false;
         if (!_settings.realtime)
         {
             log::info("tick_priority_normal", {{"reason", "BROWSER_REALTIME=false"}});
@@ -593,6 +594,11 @@ namespace mbs::engine
         {
             log::warn("tick_priority_normal", {{"reason", "SCHED_FIFO needs RLIMIT_RTPRIO >= 10 or CAP_SYS_NICE"}});
         }
+        else
+        {
+            realtime = true;
+        }
+        _metrics.set("realtime_active", {}, realtime ? 1 : 0);
         Tick tick(*this);
         tick.sendBeginFrames(!_frameClock); // internal: Chromium paces itself
         std::uint64_t next = _clock.indexAt(_clock.nowNs()) + 1;
