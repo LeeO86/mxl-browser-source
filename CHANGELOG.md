@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- **Removed output flows come back** (SPEC §9). When something outside removed an output flow or the whole domain directory while the function ran, it kept writing into memory no reader could open: `/readyz` stayed 200, no error was logged, and only a restart helped. The function now checks its flows once per second, creates missing ones again with the same ids, logs `mxl_flows_removed` / `mxl_flows_recreated` and counts them in `mxl_flows_recreated_total` (new). `/readyz` is 503 until they are back. Flows that are still there are not touched.
+  - Tests: `tests/integration/flows_test.py` (video flow, audio flow, whole domain: new grains under the same id each time).
+
 ## 1.4.0 (2026-11-06)
 
 - **Interaction preview stays current on a slow path, also behind a proxy** (SPEC §7.2, §7.3). 1.3.4 limits what the kernel holds unsent, but a reverse proxy between the function and the browser reads everything at once and holds the previews in its own buffers: in the lab (2 Mbit/s behind a buffering proxy, 50 KB previews) they arrived 10–11 s old; at 500 kbit/s the delay grew to 14 s and the session was closed as stuck after 20 s, which ended its control.

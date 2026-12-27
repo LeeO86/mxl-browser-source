@@ -135,6 +135,7 @@ namespace mbs::app
         void updateEngineState();
         void scheduleReload(std::chrono::milliseconds delay);
         void supervisorLoop();
+        void restoreOutputs();
         void sendRendererProbe(); // caller holds _probeMutex
         void eventsLoop();
         void previewLoop();
@@ -176,6 +177,8 @@ namespace mbs::app
         std::unique_ptr<mxlio::Domain> _domain;
         std::unique_ptr<MxlClock> _clock;
         std::unique_ptr<MxlOutputs> _outputs;
+        std::mutex _outputsMutex;  // restoreOutputs against shutdown
+        std::string _restoreError; // the last one logged
         std::unique_ptr<engine::Engine> _engine;
         std::unique_ptr<cef::Browser> _browser;
         std::unique_ptr<ops::InteractHub> _interact;
