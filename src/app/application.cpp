@@ -24,6 +24,7 @@
 #include "picojson/picojson.h"
 #include "util/logging.hpp"
 #include "util/net.hpp"
+#include "util/taiclock.hpp"
 #include "util/uuid.hpp"
 #include "webui_ograf_layer.hpp"
 #include "webui_ograf_renderer.hpp"
@@ -351,6 +352,11 @@ namespace mbs::app
             throw StartupError(75, std::string("MXL writers: ") + ex.what());
         }
 
+        if (!util::timingTrusted())
+        {
+            log::error("timing_untrusted", {{"tai_utc_offset", util::hostTaiOffset()}, {"expected", util::kTaiMinusUtc},
+                                               {"details", "the host clock has a wrong TAI offset: the grain indexes do not fit other hosts"}});
+        }
         _clock = std::make_unique<MxlClock>(_cfg.format.rateNum, _cfg.format.rateDen);
         engine::EngineSettings es;
         es.width = _cfg.format.width;

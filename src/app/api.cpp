@@ -23,6 +23,7 @@
 #include "util/logging.hpp"
 #include "util/net.hpp"
 #include "util/proc.hpp"
+#include "util/taiclock.hpp"
 #include "webui_index.hpp"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -277,6 +278,7 @@ namespace mbs::app
         }
         m.setCounter("repeated_grains_total", {{"reason", "late"}}, static_cast<double>(s.tick.repeated));
         m.setCounter("repeated_grains_total", {{"reason", "hold"}}, static_cast<double>(s.tick.repeatedHold));
+        m.set("timing_trusted", {}, util::timingTrusted() ? 1 : 0);
         m.setCounter("missed_grains_total", {}, static_cast<double>(s.tick.missed));
         m.setCounter("begin_frames_total", {}, static_cast<double>(s.tick.beginFrames));
         m.setCounter("late_paints_total", {}, static_cast<double>(s.latePaints));
@@ -554,7 +556,7 @@ namespace mbs::app
             std::string reason;
             bool const ok = ready(&reason);
             reply(res, ok ? 200 : 503, std::string(R"({"ready":)") + (ok ? "true" : R"(false,"reason":)" + json(reason)) + R"(,"nmos_registered":)" +
-                                           (_registered.load() ? "true" : "false") + "}");
+                                           (_registered.load() ? "true" : "false") + R"(,"timing_trusted":)" + (util::timingTrusted() ? "true" : "false") + "}");
             return;
         }
         if (path == "/metrics")
