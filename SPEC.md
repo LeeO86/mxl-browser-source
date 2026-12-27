@@ -822,7 +822,7 @@ What the platform chart needs (input for the chart type, §21):
 
 - `.github/workflows/ci.yaml` on pushes to `main` and on pull requests: `docker buildx build --check`; build with the pinned MXL (cached `/opt/mxl`, key on `MXL_REF`), nmos-cpp and **CEF (the distribution cached with `actions/cache`, key on the CEF version and its SHA-256)**; unit tests; the integration tests of §17 in software mode on a real tmpfs, 720p25 where the runner is too slow for 1080p50; the AMWA run on pull requests.
 - `.github/workflows/container.yaml`: buildx, GHCR, `docker/metadata-action` with `type=semver` (`X.Y.Z`, `X.Y`, `X`) on `vX.Y.Z` tags, `nightly-dev` on `main` (the "dev" tag for the newest build), `git-<sha7>` only from the push to `main`, `latest=false`; a release build fails if its tag exists. Tags are never moved. BuildKit cache `type=gha`.
-- A version tag `vX.Y.Z` on `main` becomes a GitHub release with notes (what changed, lab numbers, image digest).
+- A version tag `vX.Y.Z` on `main` becomes a GitHub release: the `release` job writes the notes from the CHANGELOG section of that version (`## X.Y.Z` or `## [X.Y.Z]`) with the image digest and attaches the two manifests of `deploy/`. Before the build it checks that the tag matches the version in `CMakeLists.txt`, that the section exists and that the manifests name the version. The codecs variant (`codecs-*` tags) has no GitHub release.
 - Package visibility is set to public once by hand (a workflow step that changed it failed with 404 in the color corrector).
 
 ## 16. Performance targets
