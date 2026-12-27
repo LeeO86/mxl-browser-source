@@ -6,6 +6,15 @@
   - Tests: `tests/integration/flows_test.py` (video flow, audio flow, whole domain: new grains under the same id each time).
 - **A full state volume no longer destroys `config.json`** (SPEC §11). A change made while the volume was full replaced the file with an empty one, and the next start then ended with exit code 78. State files are now synced to the disk before they replace the old file; when that fails the old file stays and `config_save_failed` is logged.
   - Tests: unit test with a device that is always full.
+- **`/readyz` stays 200 when the registry goes away later** (SPEC §10.5). It waits until the node was registered once since the start. The body has the new fields `nmos_registered` (now) and `timing_trusted`.
+- **New metrics** (SPEC §12): `timing_trusted` (0 when the host clock has a wrong TAI offset; also logged at start as `timing_untrusted`), `realtime_active` (1 when the tick thread runs `SCHED_FIFO`), and `gpu_process_crashes_total`, which the documentation named but nothing counted.
+- **Counters above one million are exact on `/metrics`.** They were rounded to 6 digits, so for example `grains_total` moved in steps after 5.5 hours at 50p.
+- **Only the own MXL domain is cleaned up** (SPEC §9). `MXL_CLEANUP_ON_EXIT` reads the domain id again before it removes the directory and leaves a directory with another id or with another domain inside; dead flows are cleaned up at start only in a directory with the own id.
+- The audio writer tells MXL its real commit size (`maxCommitBatchSizeHint`: 960 samples at 50p, 801 at 59.94p) instead of 1.
+- `BROWSER_KEY_MODE=none` is a second name for `off` (YAML reads a bare `off` as false). Ids and outputs are the same.
+- `/widget/ograf` answers 400 to a wrong `layers` parameter.
+- A version tag now creates the GitHub release from its CHANGELOG section, with the image digest and the example manifests (SPEC §15.4).
+- [`docs/contract-conformance.md`](docs/contract-conformance.md): what the function meets of the media function contract, and the gaps.
 
 ## 1.4.0 (2026-11-06)
 

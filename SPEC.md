@@ -441,10 +441,10 @@ nmos-cpp swallows listener errors (`server.cpp` `open_listeners`): after the nod
 
 - `MXL_DOMAIN_SCAN_PATH` (default `/Volumes/mxl`) is the MXL root. **It MUST be a tmpfs:** at start the process checks it with `statfs` (`TMPFS_MAGIC`). If it is missing or not a tmpfs, the process logs `mxl_root_not_tmpfs` with the path and the fix ("mount a tmpfs at … or set BROWSER_REQUIRE_TMPFS=false for tests") and exits 78. `BROWSER_REQUIRE_TMPFS=false` is for CI and unit tests only.
 - Own domain: `MXL_OUTPUT_DOMAIN_DIR` (default `<scan path>/browser-source-<seed>`) with `MXL_OUTPUT_DOMAIN_ID` (default the UUIDv5 above). Created with `domain_def.json` and `options.json` (`urn:x-mxl:option:history_duration/v1.0` = `MXL_HISTORY_DURATION_NS`, default 200 ms) only when missing; never rewritten. An existing `domain_def.json` with another id is logged (`domain_id_mismatch`) and kept, and NMOS announces that id (test player 1.0.2). The process never writes into another domain or a mirror (`x-mxl-fabrics-agent.mirror`).
-- Writers: one per flow, opened at start and kept; flow definitions carry label, group hint and colorimetry. `mxlGarbageCollectFlows` once at start.
+- Writers: one per flow, opened at start and kept; flow definitions carry label, group hint and colorimetry. `mxlGarbageCollectFlows` once at start, only when the directory has the own domain id. The audio writer announces one grain period as its commit size.
 - Flows removed from outside (another process deleted a flow or the whole domain directory): MXL reports no error to the writer, so the function compares the flow's data file with the one it opened once per second and creates what is missing again, with the same ids (`mxl_flows_removed`, `mxl_flows_recreated`, `mxl_flows_recreated_total`). Flows that are still there are not touched. `/readyz` is 503 while a flow is missing. A directory that came back with another domain id is not written to; that is logged and tried again.
 - MXL keeps one file descriptor per grain: the process raises `RLIMIT_NOFILE` soft to hard at start (test player, SRT gateway and fabrics agent all hit Docker's 1024).
-- `MXL_CLEANUP_ON_EXIT=true` removes the own domain on SIGTERM (after the writers are closed); default `false`, the platform sets `true` for productions.
+- `MXL_CLEANUP_ON_EXIT=true` removes the own domain on SIGTERM (after the writers are closed). The id is read again first: a directory with another id, a mirror, or one with another domain inside stays (`domain_cleanup_refused`); default `false`, the platform sets `true` for productions.
 
 ## 10. Web UI and HTTP API
 
@@ -513,7 +513,7 @@ With `BROWSER_API_TOKEN` set, every `/api/v1/…` and `/devtools/…` request ne
 ### 10.5 Ops
 
 - `/livez`: the process and the CEF message loop answer (a UI-thread task completes within 2 s).
-- `/readyz`: 200 when the browser exists, the writers are open and, with a registry configured, the node is on the Query API. A page that fails to load does not make the function unready (the output holds); a CEF that cannot start does.
+- `/readyz`: 200 when the browser exists, the writers are open and, with a registry configured, the node was on the Query API at least once since the start. A registry lost later does not change the code; `nmos_registered` in the body and the metric show it. `timing_trusted` in the body is false when CLOCK_TAI − CLOCK_REALTIME is not 37 s (logged at start as `timing_untrusted`; the function starts anyway). A page that fails to load does not make the function unready (the output holds); a CEF that cannot start does.
 - `/statusz`: human-readable summary.
 - `/metrics`: §12.
 
@@ -599,7 +599,7 @@ The file is one JSON document, written atomically by the UI and the API (`tmp` +
 | `BROWSER_CONFIG_FILE` | `<state>/config.json` | yes | the document above |
 | `BROWSER_LABEL` | `Browser` | yes | sender label prefix and group hint |
 | `BROWSER_FORMAT` | `1080p50` | yes | §5.6 |
-| `BROWSER_KEY_MODE` | `off` | yes | `off`, `v210a`, `fill_key` |
+| `BROWSER_KEY_MODE` | `off` | yes | `off` (or `none`: YAML reads a bare `off` as false), `v210a`, `fill_key` |
 | `BROWSER_FILL` | `straight` | yes | `straight` or `premultiplied` fill with a key |
 | `BROWSER_AUDIO_CHANNELS` | 2 | yes | 0, 2, 8, 16 |
 | `BROWSER_AUDIO_BUFFER_MS` | 60 | yes | FIFO target |
@@ -683,7 +683,7 @@ Prefix `mxl_browser_source_`. Durations in seconds with millisecond buckets.
 | `page_loads_total` | counter | `result` (`ok`, `error`, `blocked`) |
 | `page_load_seconds` | histogram | – |
 | `renderer_crashes_total` | counter | `reason` |
-| `gpu_process_crashes_total` | counter | – |
+| `gpu_process_crashes_total` | counter | – (starts of Chromium's GPU process after the first one; CEF does not report its end) |
 | `page_hangs_total` | counter | – |
 | `js_dialogs_total` | counter | `type` |
 | `popups_blocked_total`, `downloads_blocked_total` | counter | – |
@@ -698,7 +698,9 @@ Prefix `mxl_browser_source_`. Durations in seconds with millisecond buckets.
 | `websocket_stuck_closes_total` | counter | `reason` (`outbox_size`, `outbox_age`, `preview_not_taken`; WebSockets closed because the client did not read, §7.3; 1.3.4) |
 | `devtools_sessions` | gauge | – |
 | `sender_enabled` | gauge | `sender` |
-| `nmos_registered` | gauge | – |
+| `nmos_registered` | gauge | – (on the Query API now) |
+| `timing_trusted` | gauge | – (1: CLOCK_TAI − CLOCK_REALTIME is 37 s) |
+| `realtime_active` | gauge | – (1: the tick thread runs `SCHED_FIFO`, §2.2) |
 | `ograf_actions_total` | counter | `action` (`load`, `play`, `stop`, `update`, `custom`, `clear`), `result` (`ok`, `error`, `timeout`) |
 | `ograf_action_seconds` | histogram | `action` (until the graphic's promise settles) |
 | `ograf_layers` | gauge | `state` (`empty`, `loading`, `ready`, `on`, `stopped`, `error`) |
@@ -718,7 +720,7 @@ Startup order: parse and validate settings (78) → check the own domain is on a
 | --- | --- | --- | --- |
 | Renderer crash | `OnRenderProcessTerminated` | output holds the last frame (or per `BROWSER_ON_PAGE_ERROR`), audio silent, `renderer_crashes_total` | reload after 1 s, then 2, 5, 10, 30 s backoff; state `crashed` until loaded; after 5 crashes in 10 min state `error` and no automatic reload until an operator reloads |
 | Page hang (JS loop) | the renderer's main thread does not answer a DevTools `Runtime.evaluate("1")` probe (sent every second while the page is loaded) within `BROWSER_HANG_TIMEOUT_MS`, or `OnRenderProcessUnresponsive`. Missing paints cannot tell: a static page paints nothing | hold; `page_hangs_total` | terminate the renderer (`OnRenderProcessUnresponsive` callback, else SIGKILL to the browser's renderer processes; close and recreate the browser only when none is found) and continue as a crash (`renderer_crashes_total{reason="hung"}`) |
-| GPU process crash / GPU lost | `gpu_process_crashes_total` from the log and missing paints | hold while Chromium restarts the GPU process | Chromium falls back to software compositing after repeated GPU crashes; the function reports the real mode (§5.5) and raises the alarm `render_degraded`; a restart of the pod returns to GPU mode |
+| GPU process crash / GPU lost | `gpu_process_crashes_total` (Chromium starts the process again) | hold while Chromium restarts the GPU process | Chromium falls back to software compositing after repeated GPU crashes; the function reports the real mode (§5.5) and raises the alarm `render_degraded`; a restart of the pod returns to GPU mode |
 | Page load error | `OnLoadError` | per `BROWSER_ON_PAGE_ERROR` | retry with backoff when the source document says so (`reload_interval_s` or an operator reload) |
 | Memory growth | `cef_processes_resident_bytes` over `BROWSER_MAX_RESIDENT_MB` (default 0 = off) | warning event | optional automatic reload |
 | CEF cannot start | `CefInitialize` fails | – | exit 75 |
