@@ -9,7 +9,7 @@
 # Host networking: the ports below must be free (3210-3212, 3312, 3242, 8100, 8160, 8554, 8888,
 # 8889, 9997, 9998, 9090, 3000).
 services:
-  # The platform's registry image (mxl-poc-platform versions.yml). Its mDNS responder cannot be
+  # An nmos-cpp registry image. Its mDNS responder cannot be
   # switched off: it announces itself on the local network; the browser source uses the address.
   registry:
     image: docker.io/gemini2350/nmos-cpp-registry:sha-53481ff@sha256:3c2fa0793ce336e4176487878758efcbd5c61414c5b90433f3758851615f1c91

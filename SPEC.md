@@ -7,7 +7,7 @@ Functional inspiration: the OBS Browser Source and its "Interact" window (`obspr
 
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in RFC 2119.
 
-The platform guideline G1–G14 (the private platform repository, `docs/requests/leeo86-v1-readiness.md`, "contract v1.0.0") and the follow-ups after the v1 releases (`docs/requests/leeo86-v1-followups.md`) apply in full. Where this document and the guideline disagree, the guideline wins; §20 lists every such conflict. Statements marked **(spike)** are not proven for the pinned CEF version and are settled by the spikes in §19 before the code depends on them.
+The platform guideline for media functions G1–G14 ("contract v1.0.0") and the follow-ups after the v1 releases apply in full. Where this document and the guideline disagree, the guideline wins; §20 lists every such conflict. Statements marked **(spike)** are not proven for the pinned CEF version and are settled by the spikes in §19 before the code depends on them.
 
 ---
 
@@ -228,7 +228,7 @@ Calls before `OnLoadEnd` are queued and run after injection, in order (CasparCG 
 
 No dialog ever waits for an operator: the output MUST NOT stall on a modal.
 
-WebAuthn needs Chromium's own dialog (passkey picker, security key prompt, the QR code for a phone), which only the Chrome runtime shows, in a native window; windowless CEF (always Alloy style) cannot show it and the container has no authenticator. A request would wait until its timeout, and a sign-in page that offers a passkey (Microsoft Entra ID behind Zscaler) hangs. Hidden (`disable-blink-features=WebAuth`), sign-in pages that check for `PublicKeyCredential` offer their other methods: Authenticator push, a code, a password (Entra's "Sign-in options" then lack "Face, fingerprint, PIN or security key"). A page that calls `navigator.credentials` with `publicKey` without checking still waits until its own timeout. `BROWSER_WEBAUTHN=true` restores Chromium's default. A sign-in survives restarts only with `BROWSER_PROFILE=persistent`; a tenant that allows passkeys only cannot sign in here.
+WebAuthn needs Chromium's own dialog (passkey picker, security key prompt, the QR code for a phone), which only the Chrome runtime shows, in a native window; windowless CEF (always Alloy style) cannot show it and the container has no authenticator. A request would wait until its timeout, and a sign-in page that offers a passkey (Microsoft Entra ID behind a corporate proxy) hangs. Hidden (`disable-blink-features=WebAuth`), sign-in pages that check for `PublicKeyCredential` offer their other methods: Authenticator push, a code, a password (Entra's "Sign-in options" then lack "Face, fingerprint, PIN or security key"). A page that calls `navigator.credentials` with `publicKey` without checking still waits until its own timeout. `BROWSER_WEBAUTHN=true` restores Chromium's default. A sign-in survives restarts only with `BROWSER_PROFILE=persistent`; a tenant that allows passkeys only cannot sign in here.
 
 `permission_denied_total` counts only the requests Chromium passes to the handler. In CEF 144 geolocation, notifications, clipboard read and MIDI are already `denied` in the profile before any request, so Chromium refuses them itself and they are not counted. Camera and microphone reach the handler only when a capture device exists.
 
@@ -502,7 +502,7 @@ The UI MUST work inside an iframe (no `X-Frame-Options: DENY`): the platform's p
 | GET, POST, PUT, DELETE | `/ograf/v1/…` | OGraf Server API v1 (§4.6, `docs/ograf.md` §6); same token rule |
 | GET | `/widgets`, `/widget/interaction`, `/widget/ograf` | §10.6 (outside `/api/v1`, no token) |
 
-With `BROWSER_API_TOKEN` set, every `/api/v1/…` and `/devtools/…` request needs `Authorization: Bearer <token>` (the UI asks once). Empty (default) means no token: on the platform the ingress has no authentication and the decision is the platform's (FlowXer runs without a token there, D-092).
+With `BROWSER_API_TOKEN` set, every `/api/v1/…` and `/devtools/…` request needs `Authorization: Bearer <token>` (the UI asks once). Empty (default) means no token: on the platform the ingress has no authentication and the decision is the platform's.
 
 ### 10.4 DevTools
 
@@ -761,11 +761,11 @@ The browser runs web content that the function does not control: a template from
 
 ### 14.4 Network
 
-Recommended NetworkPolicy (the platform decides): ingress to `WEB_PORT` only from the ingress controller, to `NMOS_PORT` only from the registry, the crosspoint and the platform's control namespace; egress to DNS, the NMOS registry (8010, 8011), the configured graphics servers or the Zscaler proxy (`gateway.zscloud.net:10268`) when internet pages are allowed, nothing else in the cluster.
+Recommended NetworkPolicy (the platform decides): ingress to `WEB_PORT` only from the ingress controller, to `NMOS_PORT` only from the registry, the crosspoint and the platform's control namespace; egress to DNS, the NMOS registry (8010, 8011), the configured graphics servers or the outgoing proxy when internet pages are allowed, nothing else in the cluster.
 
 ### 14.5 Proxy and CA
 
-- Internet access in the lab goes through Zscaler with TLS interception. Chromium does not read `SSL_CERT_FILE`; it trusts certificates in its NSS database. At start the process imports every PEM in `BROWSER_CA_DIR` with `certutil -A -t "C,,"` into `$HOME/.pki/nssdb` (Strom). `HOME` is a writable directory (`/tmp/home`).
+- Internet access in the lab goes through a proxy with TLS interception. Chromium does not read `SSL_CERT_FILE`; it trusts certificates in its NSS database. At start the process imports every PEM in `BROWSER_CA_DIR` with `certutil -A -t "C,,"` into `$HOME/.pki/nssdb` (Strom). `HOME` is a writable directory (`/tmp/home`).
 - `HTTPS_PROXY`/`NO_PROXY` become `--proxy-server` and `--proxy-bypass-list`. Pods on the platform get no proxy by default; a production that needs internet pages sets them.
 
 ### 14.6 Other rules
@@ -783,8 +783,8 @@ Recommended NetworkPolicy (the platform decides): ingress to `WEB_PORT` only fro
 - Runtime packages: the NSS, ATK, DRM, GBM, xkbcommon, cups, pango, cairo and ALSA libraries CEF needs (FlowXer's list without Xvfb when spike S3 passes), `libnss3-tools` (certutil), `fontconfig` and fonts: `fonts-dejavu-core`, `fonts-liberation2` (metric-compatible Arial/Times/Courier), `fonts-noto-core`, `fonts-noto-cjk`, `fonts-noto-color-emoji`; `libavahi-compat-libdnssd1` and `libnss-mdns` for `NMOS_DNS_SD=true` (nmos-cpp resolves the `.local` names of DNS-SD services; nothing needs Avahi when it is off).
 - uid 1000 (Ubuntu 24.04 already has user `ubuntu` with uid 1000; create one only if missing), `HOME=/tmp/home`, `USER 1000:1000`, `LD_PRELOAD` mallinfo shim, `ENTRYPOINT ["/usr/local/bin/mxl-browser-source"]`.
 - Labels: `org.opencontainers.image.source/.revision/.licenses=MIT`, `io.dmf.mxl.revision=218ddaa0a08c12ffe75fc475ae65aa3d9eef16d7` (the full commit, not a tag). The CEF version is in `/api/v1/info`, the `info` metric and the release notes.
-- Size: Strom's CEF image is about 820 MB compressed. Platform pulls go through Zot with a write-limited disk, so the image SHOULD stay lean (minimal CEF distribution, no GTK if spike S3 allows, no debug symbols); the README states the size of each release.
-- **Corporate proxy builds:** build args `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (BuildKit's predefined proxy args, not kept in the image) and `EXTRA_CA_CERT_B64` (a base64 PEM, default empty). Every stage that downloads (apt, npm, vcpkg, CMake fetches, the CEF download) installs that CA first (`update-ca-certificates`, `NODE_EXTRA_CA_CERTS`, `CURL_CA_BUNDLE`); the runtime stage does not keep it. In the lab, `~/mxl-lab/bin/lab-build` passes both.
+- Size: Strom's CEF image is about 820 MB compressed. Image pulls on a platform may go through a registry mirror with a write-limited disk, so the image SHOULD stay lean (minimal CEF distribution, no GTK if spike S3 allows, no debug symbols); the README states the size of each release.
+- **Corporate proxy builds:** build args `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (BuildKit's predefined proxy args, not kept in the image) and `EXTRA_CA_CERT_B64` (a base64 PEM, default empty). Every stage that downloads (apt, npm, vcpkg, CMake fetches, the CEF download) installs that CA first (`update-ca-certificates`, `NODE_EXTRA_CA_CERTS`, `CURL_CA_BUNDLE`); the runtime stage does not keep it.
 
 ### 15.2 Docker Compose (first-class)
 
@@ -867,7 +867,7 @@ Measured on the target GPUs (A4000, L4) and the lab A16, recorded in `docs/perfo
 Each rule is a requirement of this spec; the section in brackets is where it applies.
 
 **Build, proxy, packaging**
-1. Zscaler intercepts TLS: every build stage that downloads needs the CA; the proxy goes to the docker client (lab-build). (§15.1)
+1. A corporate proxy intercepts TLS: every build stage that downloads needs the CA; the proxy goes to the docker client (lab-build). (§15.1)
 2. Chromium ignores `SSL_CERT_FILE`; import the CA into the NSS database (Strom). (§14.5)
 3. Fetch pinned sources by the full 40-character SHA (FlowXer 7.14.24 failed with `MXL_REF=218ddaa`). (§3)
 4. Declare `ARG`s used in `FROM` before the first `FROM` (multiviewer). Lint with `docker buildx build --check`. (§15.1, §15.4)
@@ -958,14 +958,12 @@ Open:
 14. MXL pin: `218ddaa` (most siblings) vs the `v1.1.0` tag (decklink, ST 2110 gateway, Strom); the platform warns on a mismatch.
 15. Whether the platform's designer wants a "browser source" form with preset URLs per production.
 
-## 21. What the platform repo needs later (not changed here)
+## 21. What a platform needs to run it (not changed here)
 
-- Catalog entry `browser-source` in `inventories/shared/group_vars/all/apps.yml`: `app: mxl-browser-source`, `layers: [production]`, `network: pod`, `web_port: 8160`, `websocket: true`, ports `{web: 8160, nmos: 3312, nmos_ws: 3313}`, `gpu: optional` with `gpu_memory_mb`, `config_dir: /config`, `export`, `default_values`, `values_schema`, `nmos_ports` (senders per key mode), `default_resources`, `default_flows`.
-- Chart type `mxl-common.type.browser-source` in `charts/mxl-common/templates/_types_production.tpl` with the items of §15.3.
-- `productions/schema.json` type enum, the render sample production, `docs/productions.md`, `SPECIFICATION.md` §12.2 (ports, already reserved as "planned"), §12.3 apps table, §12.6 L3 list.
-- `versions.yml` `media_function_images.mxl-browser-source` (`TODO_` until the first release), `mxl_revision`.
-- `dashboards/mxl-browser-source.json` and its row in `dashboards/README.md`.
-- A decision entry `D-0xx` in `IMPLEMENTATION_PLAN.md`; answers to §20 items 7–9 and 15.
+- A catalogue entry with the ports (`8160`, `3312`, `3313`), an optional GPU with its memory, the config directory `/config`, the configuration export, a values schema, the senders per key mode, and default resources.
+- A chart or template with the items of §15.3.
+- The image version, the MXL commit, and the Grafana dashboard of this repository.
+- Answers to §20 items 7–9 and 15.
 - ResourceQuota including the `/dev/shm` memory; tmpfs budget with v210a; a pre-pull of the large image to the media nodes before a show.
 
 ## 22. v1 acceptance criteria

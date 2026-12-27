@@ -9,7 +9,7 @@ metadata:
 data:
   NMOS_SEED: browser-source-1
   NMOS_LABEL: browser-source-1
-  NMOS_TAGS: '{"urn:x-srf:production":["example"],"urn:x-srf:function":["browser-source"]}'
+  NMOS_TAGS: '{"urn:x-example:production":["example"],"urn:x-example:function":["browser-source"]}'
   NMOS_REGISTRY_ADDRESS: nmos-registry.nmos.svc
   NMOS_REGISTRY_PORT: "3210"
   NMOS_DNS_SD: "false"

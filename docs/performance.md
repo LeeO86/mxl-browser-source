@@ -6,12 +6,12 @@ Lab measurements of mxl-browser-source. The 1.0.0 numbers (one page, `counter.ht
 
 M6 left YouTube with 12–13 underruns per 2 minutes (1.5–1.9 s of silence) against 1 before the hardening. This section finds why and fixes it.
 
-**Setup.** As M6 (NVIDIA A16 GPU 0, `--cpuset-cpus 2,4,…,16`, now also `--cpuset-mems 0`, the GPU's NUMA node; `--ulimit rtprio=99`, 1080p50 `v210a`, GPU rendering, internal frame clock). YouTube is "Dimitri Vegas - Live at Tomorrowland 2026 Mainstage" (`3o0T4z6oT4Y`, 1080p25 AV1 + Opus) through `templates/youtube.html`, 150 s from 0:15 (so 1:50–2:25 is inside) or 120 s from 0:30 as in M6. Images: `m7trace1` (M6 + the audio trace), `m7fix2` (+ adaptive target), `m7fix3` (+ the histogram file on `/dev/shm`, the head of this series). `BROWSER_AUDIO_BUFFER_MAX_MS=60` gives M6's fixed 60 ms target on the later images. Lab run directory: `~/mxl-lab/ograf/m7/`.
+**Setup.** As M6 (NVIDIA A16 GPU 0, `--cpuset-cpus 2,4,…,16`, now also `--cpuset-mems 0`, the GPU's NUMA node; `--ulimit rtprio=99`, 1080p50 `v210a`, GPU rendering, internal frame clock). YouTube is "Dimitri Vegas - Live at Tomorrowland 2026 Mainstage" (`3o0T4z6oT4Y`, 1080p25 AV1 + Opus) through `templates/youtube.html`, 150 s from 0:15 (so 1:50–2:25 is inside) or 120 s from 0:30 as in M6. Images: `m7trace1` (M6 + the audio trace), `m7fix2` (+ adaptive target), `m7fix3` (+ the histogram file on `/dev/shm`, the head of this series). `BROWSER_AUDIO_BUFFER_MAX_MS=60` gives M6's fixed 60 ms target on the later images. Lab run directory: `ograf/m7/`.
 
 **Method.**
 - `GET /api/v1/debug/audio-trace`: the arrival (TAI and `CLOCK_MONOTONIC`), `pts`, frames and FIFO level of every `OnAudioStreamPacket`, and the FIFO, target, underrun and late-drop totals of every grain. `cadence_bench.py` polls it every 15 s with the media position (`video.currentTime`, every 2 s) and the busy time of the container's CPUs minus the container's own (other load); `tests/tools/audio_trace.py` finds the stalls (a pause between packets), `pts` jumps and the underrun each caused.
 - `tests/tools/audio_threads.py`: every 5 ms from the host's `/proc`, the state, kernel wait channel and scheduler times of Chromium's audio threads: the browser process's capture thread `AudioInputDevice` (it calls `OnAudioStreamPacket`), the audio service's `AudioWorkerThread` and `Loopback Worker`, the renderer's `AudioOutputDevice` and `Media`.
-- `POST /api/v1/debug/audio-hold?ms=`: holds the page's packets and delivers them at once, as Chromium's stalls do; `~/mxl-lab/ograf/m7/inject.sh` replays the stall pattern of a bad run (223, 340, 260, 100, 140, 223, 150 ms at 5, 25, 42, 44, 53, 82, 110 s), so settings can be compared on the same stalls.
+- `POST /api/v1/debug/audio-hold?ms=`: holds the page's packets and delivers them at once, as Chromium's stalls do; `ograf/m7/inject.sh` replays the stall pattern of a bad run (223, 340, 260, 100, 140, 223, 150 ms at 5, 25, 42, 44, 53, 82, 110 s), so settings can be compared on the same stalls.
 - Lip sync: `templates/avsync.html` and `grain_reader avsync` (20 flashes and tone bursts per measurement).
 
 **What Chromium does** (40 YouTube runs, 92 minutes):
@@ -56,11 +56,11 @@ M6 left YouTube with 12–13 underruns per 2 minutes (1.5–1.9 s of silence) ag
 
 For comparison, the same session's fixed-60 ms runs in a bad period (17:31–17:47): YouTube 7 underruns (0.93 s) and 4 (0.31 s), the tone 9 (1.16 s); with the adaptive target in the quieter period after it (17:48–18:05): YouTube 0 and 0, 50p 0, 25p 1 (0.21 s), tone 0. M6 measured YouTube at 12–13 underruns and the clips and tone at 0–3 gaps.
 
-Raw data (lab host) in `~/mxl-lab/ograf/m7/`: `trace/`, `repro/`, `ab/` (NUMA pin A/B), `threads/`, `load/` (busy loops), `exp/` (flags, tmpfs), `disk/`, `final/` (fixed against adaptive, replayed pattern and avsync), `final3/` (the table above), `pair/` and `pairload/` (the A/B of fix 1); each with `runs.jsonl`, `bench.log` and `raw/` (audio traces, thread samples); the scripts `run.sh`, `after.sh`, `exp.sh`, `disk.sh`, `pair.sh`, `pairload.sh`, `inject.sh`, `lab.sh` (the M6 lab script with `--cpuset-mems 0`).
+Raw data (lab host) in `ograf/m7/`: `trace/`, `repro/`, `ab/` (NUMA pin A/B), `threads/`, `load/` (busy loops), `exp/` (flags, tmpfs), `disk/`, `final/` (fixed against adaptive, replayed pattern and avsync), `final3/` (the table above), `pair/` and `pairload/` (the A/B of fix 1); each with `runs.jsonl`, `bench.log` and `raw/` (audio traces, thread samples); the scripts `run.sh`, `after.sh`, `exp.sh`, `disk.sh`, `pair.sh`, `pairload.sh`, `inject.sh`, `lab.sh` (the M6 lab script with `--cpuset-mems 0`).
 
 ## Frame clock and audio, 2026-10-15 (M6)
 
-**Setup.** Same host as M5 (NVIDIA A16 GPU 0, `--cpuset-cpus 2,4,…,16`, `--ulimit rtprio=99`, frame pipeline on), 1080p50 `v210a`, GPU rendering. Image `1bb08f6`, from before the default changed, so every run sets `BROWSER_FRAME_CLOCK` explicitly. "Before hardening" is image `2f7c726` (M5 head). Lab run directory: `~/mxl-lab/ograf/m6/matrix-1bb08f6/`.
+**Setup.** Same host as M5 (NVIDIA A16 GPU 0, `--cpuset-cpus 2,4,…,16`, `--ulimit rtprio=99`, frame pipeline on), 1080p50 `v210a`, GPU rendering. Image `1bb08f6`, from before the default changed, so every run sets `BROWSER_FRAME_CLOCK` explicitly. "Before hardening" is image `2f7c726` (M5 head). Lab run directory: `ograf/m6/matrix-1bb08f6/`.
 
 **Method.**
 - `tests/integration/cadence_bench.py` measures 120 s after 15 s of warm-up (30 s for YouTube).
@@ -116,7 +116,7 @@ Raw data (lab host) in `~/mxl-lab/ograf/m7/`: `trace/`, `repro/`, `ab/` (NUMA pi
 
 For animations, both clocks give what M5 reached with the pipeline (≤ 0.24 %). The internal clock does not cost frames on OGraf, and CPU is the same.
 
-**YouTube** (Adrian's case: "Dimitri Vegas - Live at Tomorrowland 2026 Mainstage", `3o0T4z6oT4Y`; the player chose 1920×1080 at 25 fps, AV1 + Opus):
+**YouTube** (the reported case: "Dimitri Vegas - Live at Tomorrowland 2026 Mainstage", `3o0T4z6oT4Y`; the player chose 1920×1080 at 25 fps, AV1 + Opus):
 - Opening `youtube.com/embed/<id>` as the page fails: YouTube answers `embedder.identity.missing.referrer` (player error 153) when no Referer identifies the embedder. `templates/youtube.html` embeds the player in an iframe, and the bench reads its stats from the iframe's DevTools target (`--target youtube.com/embed`).
 - Internal: held 50.05 % and 50.01 % (ideal 50 %), Chromium dropped 0 of 3 137 in both runs, stats for nerds "0 dropped".
 - External: held 52.2 % and 56.2 %, dropped 128 and 376 of 3 138 (4 % and 12 %).
@@ -141,10 +141,10 @@ For animations, both clocks give what M5 reached with the pipeline (≤ 0.24 %).
 - **A 250 ms FIFO does not remove the gaps.** YouTube drops to 1–4 underruns (0.03–0.40 s), but the tone and the clips are no better (tone 5 gaps, 364 ms; 50p 5 gaps in 3 runs). It costs 190 ms of latency: `BROWSER_VIDEO_DELAY_GRAINS=auto` delays the video from 3 to 13 grains to stay in sync. In those runs the 50p clip also had 27–40 late paints (0.45–0.68 % held) instead of 0. The default stays 60 ms.
 - **Open.** The cause of the YouTube bursts needs the packet arrival times from `OnAudioStreamPacket` around 1:50–2:25 of that video. Then decide between a short re-prime after a burst and a larger target for streamed media. (M7, above: the capture thread waited for the disk journal; fixed, with an adaptive target as a safety net.)
 
-**Decision (2026-10-15, Adrian).** `BROWSER_FRAME_CLOCK=internal` is the default from 1.3.0, as in OBS and CasparCG. `external` stays an option, and 1080p59.94 and 29.97 fall back to it (`frame_clock_fallback`).
+**Decision (2026-10-15).** `BROWSER_FRAME_CLOCK=internal` is the default from 1.3.0, as in OBS and CasparCG. `external` stays an option, and 1080p59.94 and 29.97 fall back to it (`frame_clock_fallback`).
 
-Raw data (lab host): `~/mxl-lab/ograf/m6/matrix-1bb08f6/`:
-- `runs.jsonl`, one line per cadence run; `summary.md` is the table of `~/mxl-lab/ograf/m6/summary.py`;
+Raw data (lab host): `ograf/m6/matrix-1bb08f6/`:
+- `runs.jsonl`, one line per cadence run; `summary.md` is the table of `ograf/m6/summary.py`;
 - `frameloop.jsonl`;
 - `raw/`: counter, audio and frame traces per run;
 - `bench.log`;
@@ -152,7 +152,7 @@ Raw data (lab host): `~/mxl-lab/ograf/m6/matrix-1bb08f6/`:
 
 ## Frame loop, 2026-10-14 (M5: held frames, missed grains)
 
-**Setup.** Same host and GPU as the soak below (2× Xeon Gold 6136, NVIDIA A16 GPU 0, driver 595.84), 1080p50, `BROWSER_KEY_MODE=v210a`, `BROWSER_RENDER=gpu`, `--cpuset-cpus 2,4,…,16`, `--shm-size 1g`, and `--ulimit rtprio=99` so the tick (and in 1.3.0 the converter) run `SCHED_FIFO` (checked with `ps -eLo cls,rtprio`; `--cap-add SYS_NICE` alone does nothing for the uid-1000 process, `CapEff` 0). The host was "quiet" in the sense of the lab: no other agent's work, but the permanent containers of other users (mxl-lab-player, -writers, -replay, -browser, -strom) used about 4 cores throughout (sum of their `docker stats`), load average 3–12 (median about 6), GPU 0 used only by this container. Every run records `uptime`, `docker stats` of every container and `nvidia-smi` before, during and after (`runs.jsonl` below).
+**Setup.** Same host and GPU as the soak below (2× Xeon Gold 6136, NVIDIA A16 GPU 0, driver 595.84), 1080p50, `BROWSER_KEY_MODE=v210a`, `BROWSER_RENDER=gpu`, `--cpuset-cpus 2,4,…,16`, `--shm-size 1g`, and `--ulimit rtprio=99` so the tick (and in 1.3.0 the converter) run `SCHED_FIFO` (checked with `ps -eLo cls,rtprio`; `--cap-add SYS_NICE` alone does nothing for the uid-1000 process, `CapEff` 0). The host was "quiet" in the sense of the lab: no other agent's work, but the permanent containers of other users used about 4 cores throughout (sum of their `docker stats`), load average 3–12 (median about 6), GPU 0 used only by this container. Every run records `uptime`, `docker stats` of every container and `nvidia-smi` before, during and after (`runs.jsonl` below).
 
 **Method.** `tests/integration/frameloop_bench.py`: the same continuously animated elements (GSAP timeline, CSS keyframes, GSAP tweens on an SVG, a GSAP-driven counter with a CSS ticker; GSAP 3.12.5 vendored) as one page (`templates/frameloop/index.html?n=N`) or as N OGraf layers of the lab graphic `tests/integration/ograf/anim` at the same places, and (`ebu`) the first N EBU examples of the M4 layer test. Every element changes on every frame, so every repeated grain is a held frame. 150–180 s per run after 15 s warm-up; the 10-minute target runs 600 s.
 
@@ -206,7 +206,7 @@ A late frame is one Chromium paints at its display deadline, 17–20 ms after th
 | ≤ 1 % with 8 | **Met:** OGraf 8 layers 0.07 % (22), EBU examples on 8 layers 0.01 % (4); 150 s runs 0–0.07 %. |
 | 0 missed grains | **Met in every M5 run** (352 567 measured grains with the tick `SCHED_FIFO`, 0 missed), and in the 8 h soak below (1 442 229 grains, 0 missed). |
 
-Raw data (lab host): `~/mxl-lab/ograf/m5/` (`baseline-1401`, `matrix-1430` (incl. pipeline v1), `matrix2-1509`, `smi-test`, `trace-1427`; `runs.jsonl` per directory, traces in `traces/`).
+Raw data (lab host): `ograf/m5/` (`baseline-1401`, `matrix-1430` (incl. pipeline v1), `matrix2-1509`, `smi-test`, `trace-1427`; `runs.jsonl` per directory, traces in `traces/`).
 
 ## Memory after clearing the layers, 2026-10-14 (M5)
 
@@ -224,7 +224,7 @@ The M4 soak ended with 1 023 MiB CEF RSS after all layers were cleared, against 
 - What stays after a clear is a high-water level, not a leak: the GPU process keeps about +155 MiB (texture and shared-image pools grown while the weather and lottie graphics loaded) and the renderer +115 MiB (V8 and PartitionAlloc keep freed pages for reuse); nothing is released in the following 5 minutes, and the level after 15 minutes (≈ 970 MiB) is the same as after the 2 h soak (1 023 MiB). It is reached within minutes of playing the heavier graphics and does not grow with the number of actions.
 - The 8 h soak below: the rise flattens after about 4 hours (≈ +6 MiB/h in hours 5–8), and the level after clearing is 1 127 MiB.
 
-Raw data: `~/mxl-lab/ograf/m5/mem-old/`, `mem-new/` (`memory.log`, `soak.csv`).
+Raw data: `ograf/m5/mem-old/`, `mem-new/` (`memory.log`, `soak.csv`).
 
 ## OGraf soak, 2026-10-14/15 (8 h, 8 layers, M5)
 
@@ -287,7 +287,7 @@ Raw data: `~/mxl-lab/ograf/m5/mem-old/`, `mem-new/` (`memory.log`, `soak.csv`).
 
 **Pass criteria.** 0 missed grains: **pass**. 0 failed actions: **pass**. Held frames and late paints explained: **pass** (0.27 % late paints; the repeats are static content). RSS flattens: **pass with the caveat above**. No "stack smashing": **1, harmless**, from Dawn's probe at the first `renderer-test` load.
 
-Raw data (lab host): `~/mxl-lab/ograf/soak-m5-20261014-1834/` (`soak.csv`, `soak.log`, `load.log`, `metrics-*.txt`, `ps-*.txt`, `container.log`).
+Raw data (lab host): `ograf/soak-m5-20261014-1834/` (`soak.csv`, `soak.log`, `load.log`, `metrics-*.txt`, `ps-*.txt`, `container.log`).
 
 ## OGraf soak, 2026-10-14 (2 h, 8 layers)
 
@@ -353,4 +353,4 @@ After the soak, with all 8 layers cleared, the CEF RSS stayed at 1 023 MiB (700 
 - `network=local` held: no request outside the library (`navigation_blocked_total{reason="ograf_local"}` stayed 0; bar-chart and headline fetch their Google Sheet only when one is configured). Chromium's own background connections through the lab proxy failed a TLS handshake 18 times in 2.5 h (`net_error -202`, not from a page or graphic, no effect on the output).
 - `ograf_graphics` reports 11 (the 10 soak graphics plus the lab's edges graphic).
 
-Raw data (lab host): `~/mxl-lab/ograf/soak-20261014-1100/` (`soak.csv`, `soak.log`, `metrics-end.txt`, `mpstat.log`, `misswatch.log`, `quiet.log`, `layers.log`).
+Raw data (lab host): `ograf/soak-20261014-1100/` (`soak.csv`, `soak.log`, `metrics-end.txt`, `mpstat.log`, `misswatch.log`, `quiet.log`, `layers.log`).

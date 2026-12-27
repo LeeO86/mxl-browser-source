@@ -61,7 +61,7 @@ TEST_CASE("schemes: only http(s) and ws(s) navigate; data and javascript only in
 TEST_CASE("built-in denials: metadata, loopback, Kubernetes API, registry, own ports")
 {
     UrlPolicySettings s;
-    s.registryHost = "10.164.16.97";
+    s.registryHost = "192.0.2.97";
     s.ownHost = "10.42.1.5";
     s.ownPorts = {8160, 3312, 3313, 9222};
     UrlPolicy const p(s);
@@ -75,7 +75,7 @@ TEST_CASE("built-in denials: metadata, loopback, Kubernetes API, registry, own p
     CHECK(reason(p, "http://[::ffff:127.0.0.1]/") == "loopback");
     CHECK(reason(p, "https://kubernetes.default.svc/api") == "kubernetes");
     CHECK(reason(p, "https://kubernetes.default.svc.cluster.local/api") == "kubernetes");
-    CHECK(reason(p, "http://10.164.16.97:8010/x-nmos/") == "registry");
+    CHECK(reason(p, "http://192.0.2.97:8010/x-nmos/") == "registry");
     CHECK(reason(p, "http://10.42.1.5:8160/api/v1/source") == "own_port");
     CHECK(reason(p, "http://10.42.1.5:8080/") == "ok");
     CHECK(reason(p, "wss://10.42.1.5:3313/", false) == "own_port");
