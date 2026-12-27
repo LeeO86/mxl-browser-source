@@ -545,7 +545,7 @@ The contract of mxl-webrtc-monitor 1.3.0, mxl-replay 1.4.0 and mxl-color-correct
 
 Precedence: environment > `BROWSER_CONFIG_FILE` (default `/config/config.json`) > defaults. Unknown environment variables are ignored (CI exports `NMOS_CPP_REF`, which once made the multiviewer exit 78). An invalid value exits 78 with the key and the reason; values are never logged when a key is marked secret.
 
-The file is one JSON document, written atomically by the UI and the API (`tmp` + `rename`) and readable by hand:
+The file is one JSON document, written atomically by the UI and the API (`tmp` + `fsync` + `rename`; a failed write keeps the old file and logs `config_save_failed`) and readable by hand:
 
 ```json
 {

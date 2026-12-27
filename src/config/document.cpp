@@ -10,6 +10,8 @@
 #include <stdexcept>
 
 #include "config/config.hpp"
+#include "ograf/files.hpp"
+#include "util/logging.hpp"
 
 namespace mbs::config
 {
@@ -406,20 +408,11 @@ namespace mbs::config
         {
             std::filesystem::create_directories(dir, ec);
         }
-        auto const tmp = _path + ".tmp";
+        bool const saved = ograf::writeFileAtomic(_path, toJsonLocked({}).serialize(true));
+        if (!saved)
         {
-            std::ofstream out(tmp, std::ios::trunc);
-            if (!out)
-            {
-                return false;
-            }
-            out << toJsonLocked({}).serialize(true);
-            if (!out)
-            {
-                return false;
-            }
+            log::error("config_save_failed", {{"path", _path}, {"details", "the change works until the restart; the old file is kept"}});
         }
-        std::filesystem::rename(tmp, _path, ec);
-        return !ec;
+        return saved;
     }
 }

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "ograf/files.hpp"
 
+#include <unistd.h>
+
+#include <cstdio>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -62,15 +65,23 @@ namespace mbs::ograf
     {
         std::error_code ec;
         auto const tmp = path + ".tmp";
+        bool written = false;
+        if (FILE* out = std::fopen(tmp.c_str(), "wb"))
         {
-            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-            if (!out || !(out << text) || !out.flush())
-            {
-                return false;
-            }
+            // On the disk before the rename: a full volume or a power loss must not leave a cut file.
+            written = std::fwrite(text.data(), 1, text.size(), out) == text.size() && std::fflush(out) == 0 && ::fsync(::fileno(out)) == 0;
+            written = std::fclose(out) == 0 && written;
         }
-        std::filesystem::rename(tmp, path, ec);
-        return !ec;
+        if (written)
+        {
+            std::filesystem::rename(tmp, path, ec);
+            written = !ec;
+        }
+        if (!written)
+        {
+            std::filesystem::remove(tmp, ec);
+        }
+        return written;
     }
 
     std::string parseJson(picojson::value& out, std::string const& text)
