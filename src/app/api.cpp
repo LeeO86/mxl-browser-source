@@ -552,7 +552,9 @@ namespace mbs::app
         if (path == "/readyz")
         {
             std::string reason;
-            ready(&reason) ? reply(res, 200, R"({"ready":true})") : reply(res, 503, R"({"ready":false,"reason":)" + json(reason) + "}");
+            bool const ok = ready(&reason);
+            reply(res, ok ? 200 : 503, std::string(R"({"ready":)") + (ok ? "true" : R"(false,"reason":)" + json(reason)) + R"(,"nmos_registered":)" +
+                                           (_registered.load() ? "true" : "false") + "}");
             return;
         }
         if (path == "/metrics")

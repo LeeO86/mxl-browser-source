@@ -1643,6 +1643,10 @@ namespace mbs::app
             {
                 int const status = util::httpGet(query, _cfg.nmosQueryPort, "/x-nmos/query/v1.3/nodes/" + _ids.node, 2000);
                 bool const registered = status == 200;
+                if (registered)
+                {
+                    _registeredOnce.store(true);
+                }
                 if (registered != _registered.exchange(registered))
                 {
                     log::info("nmos_query_visible", {{"visible", registered}});
@@ -1677,7 +1681,7 @@ namespace mbs::app
         {
             return fail("MXL writers not open");
         }
-        if (!_cfg.nmosRegistryAddress.empty() && !_registered.load())
+        if (!_cfg.nmosRegistryAddress.empty() && !_registeredOnce.load())
         {
             return fail("node not on the NMOS Query API");
         }

@@ -236,7 +236,8 @@ namespace mbs::app
         std::atomic<bool> _browserReady{false};
         bool _internalFrameClock = false; // BROWSER_FRAME_CLOCK=internal in effect (not for 59.94/29.97)
         std::atomic<bool> _writersOpen{false};
-        std::atomic<bool> _registered{false};
+        std::atomic<bool> _registered{false};     // on the Query API now
+        std::atomic<bool> _registeredOnce{false}; // since the start: what /readyz waits for
         std::atomic<bool> _stopping{false};
         std::atomic<bool> _hangTerminating{false}; // the next renderer termination is the hang recovery
         std::mutex _closeMutex;
