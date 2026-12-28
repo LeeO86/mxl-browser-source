@@ -136,6 +136,7 @@ namespace mbs::app
         void scheduleReload(std::chrono::milliseconds delay);
         void supervisorLoop();
         void restoreOutputs();
+        [[nodiscard]] std::string ownDomainId() const { return _cfg.mxlOutputDomainId.empty() ? _ids.domain : _cfg.mxlOutputDomainId; }
         void sendRendererProbe(); // caller holds _probeMutex
         void eventsLoop();
         void previewLoop();

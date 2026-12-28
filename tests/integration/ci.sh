@@ -20,7 +20,7 @@ REGISTRY=docker.io/gemini2350/nmos-cpp-registry:sha-53481ff@sha256:3c2fa0793ce33
 HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$ART"
 cleanup() {
-    for c in "$NAME" mbs-it-sw mbs-it-registry; do
+    for c in "$NAME" mbs-it-sw mbs-it-a mbs-it-b mbs-it-c mbs-it-registry; do
         docker logs "$c" >"$ART/$c.log" 2>&1 || true
         docker rm -f "$c" >/dev/null 2>&1 || true
     done
@@ -96,4 +96,5 @@ python3 sw_test.py 127.0.0.1:8170 off-served "$HOST_IP" 18471
 docker logs mbs-it-sw >"$ART/mbs-it-sw-off.log" 2>&1 || true
 sw_container true
 python3 sw_test.py 127.0.0.1:8170 on "$HOST_IP" 18471
+python3 overlap_test.py "$IMAGE"
 echo "integration tests passed"

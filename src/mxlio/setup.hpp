@@ -27,11 +27,12 @@ namespace mbs::mxlio
     };
 
     /// Checks the root or `dir` is a tmpfs (when requireTmpfs), creates `dir` with domain_def.json and options.json
-    /// when missing, never rewrites them. Throws RootError, or std::runtime_error on I/O errors.
+    /// when missing, never rewrites them. Adds nothing to a directory with another id (mismatch). Throws RootError, or std::runtime_error on I/O errors.
     DomainSetup prepareDomain(std::string const& root, std::string const& dir, std::string const& wantedId, std::string const& label,
         std::uint64_t historyNs, bool requireTmpfs);
 
-    /// Removes the own domain directory; refuses the root and mirror domains. Returns false when refused.
+    /// Removes the own domain directory; refuses the root and mirror domains, and skips one another
+    /// process still writes in (close the own writers first). Returns false when refused.
     bool removeDomain(std::string const& root, std::string const& dir);
 
     /// Raises RLIMIT_NOFILE to its hard limit (MXL keeps one descriptor per grain).
