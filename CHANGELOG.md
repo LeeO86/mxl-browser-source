@@ -1,26 +1,22 @@
 # Changelog
 
-## [Unreleased]
+## 1.5.0 (2026-12-28)
 
-- **A request with very deep JSON could end the process.** JSON from requests, WebSockets, pages and files is now refused when it is nested deeper than 64 levels (HTTP 400).
-  - Tests: `tests/unit/test_json.cpp`.
+This version brings removed output flows back by itself, protects the saved configuration on a full volume, and keeps the function ready when the NMOS registry is lost.
+
+- **`/readyz` stays 200 when the registry goes away later** (SPEC §10.5). It waits until the node was registered once since the start. To see a lost registry, use the metric `mxl_browser_source_nmos_registered`. The body has the new fields `nmos_registered` (now) and `timing_trusted`.
+- **Removed output flows come back** (SPEC §9). When something outside removes an output flow or the whole domain directory, the function creates it again within about a second with the same ids, logs `mxl_flows_removed` / `mxl_flows_recreated` and counts it in `mxl_flows_recreated_total` (new). `/readyz` is 503 until the flows are back. Before, only a restart helped, and nothing showed the fault.
 - **Two instances with the same settings no longer remove each other's output** (SPEC §9), for example when an old and a new one overlap. An instance that stops with `MXL_CLEANUP_ON_EXIT=true` leaves the domain when another process still writes in it (`domain_cleanup_skipped`).
-  - `domain_id_mismatch` is logged once, and `options.json` is no longer written into a directory with another domain id.
-  - Tests: `tests/integration/overlap_test.py` (flow removed while two instances run, one stops, one ends with 75), unit tests.
-- **Removed output flows come back** (SPEC §9). When something outside removed an output flow or the whole domain directory while the function ran, it kept writing into memory no reader could open: `/readyz` stayed 200, no error was logged, and only a restart helped. The function now checks its flows once per second, creates missing ones again with the same ids, logs `mxl_flows_removed` / `mxl_flows_recreated` and counts them in `mxl_flows_recreated_total` (new). `/readyz` is 503 until they are back. Flows that are still there are not touched.
-  - Tests: `tests/integration/flows_test.py` (video flow, audio flow, whole domain: new grains under the same id each time).
-- **A full state volume no longer destroys `config.json`** (SPEC §11). A change made while the volume was full replaced the file with an empty one, and the next start then ended with exit code 78. State files are now synced to the disk before they replace the old file; when that fails the old file stays and `config_save_failed` is logged.
-  - Tests: unit test with a device that is always full.
-- **`/readyz` stays 200 when the registry goes away later** (SPEC §10.5). It waits until the node was registered once since the start. The body has the new fields `nmos_registered` (now) and `timing_trusted`.
-- **New metrics** (SPEC §12): `timing_trusted` (0 when the host clock has a wrong TAI offset; also logged at start as `timing_untrusted`), `realtime_active` (1 when the tick thread runs `SCHED_FIFO`), and `gpu_process_crashes_total`, which the documentation named but nothing counted.
-- **Counters above one million are exact on `/metrics`.** They were rounded to 6 digits, so for example `grains_total` moved in steps after 5.5 hours at 50p.
-- **Only the own MXL domain is cleaned up** (SPEC §9). `MXL_CLEANUP_ON_EXIT` reads the domain id again before it removes the directory and leaves a directory with another id or with another domain inside; dead flows are cleaned up at start only in a directory with the own id.
-- The audio writer tells MXL its real commit size (`maxCommitBatchSizeHint`: 960 samples at 50p, 801 at 59.94p) instead of 1.
+- **Only the own MXL domain is cleaned up** (SPEC §9). A directory with another domain id, or with another domain inside, is left alone at start and at stop. `options.json` is no longer written into a directory with another id, and `domain_id_mismatch` is logged once.
+- **A malformed request is refused:** JSON that is nested deeper than 64 levels gets 400. `/widget/ograf` answers 400 to a wrong `layers` parameter.
+- **A full state volume no longer destroys `config.json`** (SPEC §11). The old file stays and `config_save_failed` is logged. Before, the next start could end with exit code 78.
+- **Counters above one million are exact on `/metrics`.** They were rounded to 6 digits.
+- **New metrics** (SPEC §12): `timing_trusted` (0 when the host clock has a wrong TAI offset; also logged at start as `timing_untrusted`), `realtime_active` (1 when the tick thread runs `SCHED_FIFO`), and `gpu_process_crashes_total`, which was documented but not counted.
 - `BROWSER_KEY_MODE=none` is a second name for `off` (YAML reads a bare `off` as false). Ids and outputs are the same.
-- `/widget/ograf` answers 400 to a wrong `layers` parameter.
-- Chromium's short-lived helper processes end cleanly instead of with "stack smashing detected" (a false alarm: Chromium changes the stack canary after the fork).
+- The audio writer tells MXL its real commit size (`maxCommitBatchSizeHint`: 960 samples at 50p, 801 at 59.94p) instead of 1.
+- Chromium's short-lived helper processes end cleanly instead of with a false "stack smashing detected".
 - A version tag now creates the GitHub release from its CHANGELOG section, with the image digest and the example manifests (SPEC §15.4).
-- [`docs/contract-conformance.md`](docs/contract-conformance.md): what the function meets of the media function contract, and the gaps.
+- New [`docs/contract-conformance.md`](docs/contract-conformance.md): what the function meets of the media function contract, and the gaps. New tests `overlap_test.py` and `flows_test.py` in `tests/integration/`.
 
 ## 1.4.0 (2026-11-06)
 
