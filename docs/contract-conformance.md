@@ -4,7 +4,7 @@ State: version 1.4.0 plus "Unreleased" in the CHANGELOG, contract version 1.0 (2
 
 The function writes flows and has no MXL inputs.
 
-Gaps: CFG-6, MXL-4, NET-8, STA-2, EXP-1, API-4, PRV-1 to PRV-7, WID-8, WID-9, WID-11, RES-6, RT-1, RT-3, RT-5, REL-1, REL-8, REL-9 (and so CON-1).
+Gaps: CFG-6, MXL-4, NET-8, HLT-4, STA-2, EXP-1, API-4, PRV-1 to PRV-7, WID-8, WID-9, WID-11, RES-6, RT-1, RT-3, RT-5, REL-1, REL-8, REL-9 (and so CON-1).
 
 ## 1. Conformance
 
@@ -114,7 +114,7 @@ Gaps: CFG-6, MXL-4, NET-8, STA-2, EXP-1, API-4, PRV-1 to PRV-7, WID-8, WID-9, WI
 | HLT-1 | met | A task on the CEF thread must finish within 2 s; no external systems |
 | HLT-2 | met | `Application::ready()`; lab: 503 before the registration, 200 after it, 200 with `nmos_registered: false` after the registry was killed. Limit: the node is looked up in the Query API, so after a kill the record of the previous run can count for the moment before this run registers |
 | HLT-3 | met | The page does not have to load |
-| HLT-4 | met | Own HTTP thread; a client that does not read is dropped (`tests/integration/interact_test.py`). Not measured on a fully loaded host |
+| HLT-4 | gap | The web port keeps answering with 1200 idle connections, and a client that does not read is dropped (lab, `tests/integration/interact_test.py`). But `NMOS_PORT` (nmos-cpp) has no connection limit and shares the file descriptors: 1200 idle connections there stop `/livez` until they close (limit of 1024 open files). Not measured on a fully loaded host |
 | HLT-5 | met | The start takes seconds; HTTP answers after CEF has started. The startup probe in `deploy/` allows 60 s |
 | HLT-6 | met | README; lab: 75, 78, 143 |
 
