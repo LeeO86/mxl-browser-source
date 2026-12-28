@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "mxlio/setup.hpp"
 
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/vfs.h>
@@ -85,7 +87,7 @@ namespace mbs::mxlio
             if (out.id != wantedId)
             {
                 out.mismatch = true;
-                log::error("domain_id_mismatch", {{"path", def.string()}, {"existing", out.id}, {"configured", wantedId}, {"details", "keeping the existing id"}});
+                return out; // not ours: nothing is added to it
             }
         }
         else
@@ -131,6 +133,28 @@ namespace mbs::mxlio
             }
             return bool(ec); // not readable: not known to be ours alone
         }
+
+        // A process has a flow of this domain open for writing: MXL writers hold a shared lock on
+        // the flow's data file, readers none (mxlGarbageCollectFlows tests the same way).
+        bool hasActiveWriter(std::filesystem::path const& dir)
+        {
+            std::error_code ec;
+            for (auto const& entry : std::filesystem::directory_iterator(dir, ec))
+            {
+                int const fd = entry.path().extension() == ".mxl-flow" ? ::open((entry.path() / "data").c_str(), O_RDONLY | O_CLOEXEC) : -1;
+                if (fd < 0)
+                {
+                    continue;
+                }
+                bool const active = ::flock(fd, LOCK_EX | LOCK_NB) != 0;
+                ::close(fd);
+                if (active)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     bool removeDomain(std::string const& root, std::string const& dir, std::string const& ownId)
@@ -147,6 +171,12 @@ namespace mbs::mxlio
         if (d.empty() || d == r || d == d.root_path() || fs::exists(d / "x-mxl-fabrics-agent.mirror") || domainIdOf(d) != ownId || holdsOtherDomain(d))
         {
             log::error("domain_cleanup_refused", {{"path", dir}});
+            return false;
+        }
+        if (hasActiveWriter(d))
+        {
+            // Our own writers are closed: another instance with the same settings runs (its start and our end overlap).
+            log::warn("domain_cleanup_skipped", {{"path", dir}, {"details", "another process writes a flow in it"}});
             return false;
         }
         fs::remove_all(d, ec);

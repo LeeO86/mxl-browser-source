@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include <doctest/doctest.h>
 
+#include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
 
 #include <filesystem>
@@ -79,6 +81,34 @@ TEST_CASE("only the own domain is removed")
     CHECK_FALSE(removeDomain(root.string(), (root / "d").string(), own));
     CHECK_FALSE(removeDomain(root.string(), root.string(), own));
     CHECK(fs::exists(root / "d"));
+    fs::remove_all(root);
+}
+
+TEST_CASE("a domain another process writes in is not removed")
+{
+    fs::path const root = "/dev/shm/mbs-overlap-" + std::to_string(::getpid());
+    auto const dir = root / "a";
+    auto const flow = dir / "7d1f3a52-0a0e-5d3c-8f0e-6d0f3a1b2c4d.mxl-flow";
+    fs::create_directories(flow);
+    (void)prepareDomain(root.string(), dir.string(), "2e3021a6-6093-5d97-a25d-341aade2db6a", "a", 200'000'000, true);
+    std::ofstream(flow / "data") << "x";
+    int const writer = ::open((flow / "data").c_str(), O_RDWR);
+    REQUIRE(::flock(writer, LOCK_SH) == 0); // what an MXL writer holds
+    CHECK_FALSE(removeDomain(root.string(), dir.string(), "2e3021a6-6093-5d97-a25d-341aade2db6a"));
+    CHECK(fs::exists(flow / "data"));
+    ::close(writer);
+    CHECK(removeDomain(root.string(), dir.string(), "2e3021a6-6093-5d97-a25d-341aade2db6a"));
+    CHECK_FALSE(fs::exists(dir));
+    fs::remove_all(root);
+}
+
+TEST_CASE("nothing is added to a domain directory with another id")
+{
+    fs::path const root = "/dev/shm/mbs-foreign-" + std::to_string(::getpid());
+    fs::create_directories(root / "a");
+    std::ofstream(root / "a" / "domain_def.json") << R"({"id":"7d1f3a52-0a0e-5d3c-8f0e-6d0f3a1b2c4d"})";
+    CHECK(prepareDomain(root.string(), (root / "a").string(), "2e3021a6-6093-5d97-a25d-341aade2db6a", "a", 200'000'000, true).mismatch);
+    CHECK_FALSE(fs::exists(root / "a" / "options.json"));
     fs::remove_all(root);
 }
 

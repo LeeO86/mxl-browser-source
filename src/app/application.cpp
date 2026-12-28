@@ -222,7 +222,7 @@ namespace mbs::app
         {
             _outputs.reset();
             _domain.reset();
-            mxlio::removeDomain(_cfg.mxlScanPath, _domainDir, _cfg.mxlOutputDomainId.empty() ? _ids.domain : _cfg.mxlOutputDomainId); // logs domain_removed
+            mxlio::removeDomain(_cfg.mxlScanPath, _domainDir, ownDomainId()); // logs domain_removed
         }
         log::info("stopped", {{"exit_code", 143}});
         return 143;
@@ -284,8 +284,7 @@ namespace mbs::app
         mxlio::DomainSetup setup;
         try
         {
-            setup = mxlio::prepareDomain(_cfg.mxlScanPath, _domainDir, _cfg.mxlOutputDomainId.empty() ? _ids.domain : _cfg.mxlOutputDomainId,
-                _cfg.label, _cfg.mxlHistoryNs, _cfg.requireTmpfs);
+            setup = mxlio::prepareDomain(_cfg.mxlScanPath, _domainDir, ownDomainId(), _cfg.label, _cfg.mxlHistoryNs, _cfg.requireTmpfs);
         }
         catch (mxlio::RootError const& ex)
         {
@@ -301,7 +300,7 @@ namespace mbs::app
         _domainId = setup.id;
         if (setup.mismatch)
         {
-            log::warn("domain_id_mismatch", {{"path", _domainDir}, {"kept", setup.id}});
+            log::error("domain_id_mismatch", {{"path", _domainDir}, {"existing", setup.id}, {"configured", ownDomainId()}, {"details", "keeping the existing id"}});
         }
         mxlio::raiseFileLimit();
 
@@ -1406,6 +1405,10 @@ namespace mbs::app
             if (setup.mismatch)
             {
                 throw std::runtime_error("the domain directory now has the id " + setup.id);
+            }
+            if (_domainId == ownDomainId())
+            {
+                _domain->garbageCollect(); // a dead flow in the place of ours
             }
             _metrics.inc("mxl_flows_recreated_total", {}, _outputs->recreateMissing());
             _writersOpen.store(true);

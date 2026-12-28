@@ -50,7 +50,7 @@ Gaps: CFG-6, MXL-4, NET-8, HLT-4, STA-2, EXP-1, API-4, PRV-1 to PRV-7, WID-8, WI
 | MXL-15 | met | `MXL_REF` in `docker/Dockerfile` is a commit |
 | MXL-16 | met | Label `io.dmf.mxl.revision`; the common commit is up to the platform |
 | MXL-17 | met | The commit has not changed in this version; a change gets its own CHANGELOG line |
-| MXL-18 | met | `Application::prepareMxl()`: clean-up of dead flows only with the own domain id; lab: a flow directory in a domain with another id stayed |
+| MXL-18 | met | Dead flows are cleaned up only with the own domain id; a flow or a domain another process writes in is never removed (`MxlOutputs::release()`, `hasActiveWriter()`); `tests/integration/overlap_test.py`, lab: a flow directory in a domain with another id stayed |
 
 ## 4. Time
 

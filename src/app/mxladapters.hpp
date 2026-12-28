@@ -3,8 +3,11 @@
 // samples through the flow writers.
 #pragma once
 
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <atomic>
 #include <cstdint>
@@ -91,12 +94,22 @@ namespace mbs::app
             , _dir(std::move(dir))
             // Samples per commit: one grain period, rounded up (1080p50: 960, 59.94: 801).
             , _audioBatch(static_cast<int>((48000 * video.rateDenominator + video.rateNumerator - 1) / video.rateNumerator))
-            , _video{std::move(video), nullptr, 0}
-            , _key{std::move(key), nullptr, 0}
-            , _audio{std::move(audio), nullptr, 0}
+            , _video{std::move(video), nullptr, 0, -1}
+            , _key{std::move(key), nullptr, 0, -1}
+            , _audio{std::move(audio), nullptr, 0, -1}
         {
             recreateMissing();
         }
+
+        ~MxlOutputs() override
+        {
+            release(_video, std::move(_video.writer));
+            release(_key, std::move(_key.writer));
+            release(_audio, std::move(_audio.writer));
+        }
+
+        MxlOutputs(MxlOutputs const&) = delete;
+        MxlOutputs& operator=(MxlOutputs const&) = delete;
 
         void writeVideo(std::uint64_t index, engine::GrainBuffers const& frame) override
         {
@@ -145,18 +158,40 @@ namespace mbs::app
             std::optional<Params> params; // empty: this output is off
             std::unique_ptr<Writer> writer;
             ino_t inode = 0; // of the flow's data file; 0: no flow
+            int file = -1;   // that data file, only to lock it in release()
         };
+
+        [[nodiscard]] std::string dataFile(util::Uuid const& id) const { return _dir + "/" + id.toString() + ".mxl-flow/data"; }
 
         [[nodiscard]] ino_t inodeOf(util::Uuid const& id) const
         {
             struct stat st{};
-            return ::stat((_dir + "/" + id.toString() + ".mxl-flow/data").c_str(), &st) == 0 ? st.st_ino : 0;
+            return ::stat(dataFile(id).c_str(), &st) == 0 ? st.st_ino : 0;
         }
 
         template<typename Params, typename Writer>
         [[nodiscard]] bool missing(Output<Params, Writer> const& output) const
         {
             return output.params && (output.inode == 0 || inodeOf(output.params->id) != output.inode);
+        }
+
+        /// Closes a writer. MXL then deletes the flow by its path when no one else locks the writer's
+        /// own data file. When that path no longer has our file, a flow there belongs to another
+        /// writer (a second instance with the same ids): a lock of our own keeps MXL from deleting it.
+        template<typename Params, typename Writer>
+        void release(Output<Params, Writer>& output, std::unique_ptr<Writer> writer)
+        {
+            if (output.file >= 0 && missing(output))
+            {
+                ::flock(output.file, LOCK_SH | LOCK_NB);
+            }
+            writer.reset();
+            if (output.file >= 0)
+            {
+                ::close(output.file);
+            }
+            output.file = -1;
+            output.inode = 0;
         }
 
         template<typename Params, typename Writer>
@@ -172,10 +207,11 @@ namespace mbs::app
                 std::lock_guard const lock{_mutex};
                 writer = std::move(output.writer);
             }
-            output.inode = 0;
-            writer.reset(); // first: MXL gives a second writer of the same flow id the old memory
+            release(output, std::move(writer)); // first: MXL gives a second writer of the same flow id the old memory
             writer = std::make_unique<Writer>(_domain, *output.params, commitBatchHint);
-            output.inode = inodeOf(output.params->id);
+            output.file = ::open(dataFile(output.params->id).c_str(), O_RDONLY | O_CLOEXEC);
+            struct stat st{};
+            output.inode = ::fstat(output.file, &st) == 0 ? st.st_ino : 0;
             std::lock_guard const lock{_mutex};
             output.writer = std::move(writer);
             return 1;
