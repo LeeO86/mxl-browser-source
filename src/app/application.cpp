@@ -22,6 +22,7 @@
 #include "nmos/node.hpp"
 #include "ops/counters.hpp"
 #include "picojson/picojson.h"
+#include "util/json.hpp"
 #include "util/logging.hpp"
 #include "util/net.hpp"
 #include "util/uuid.hpp"
@@ -1045,7 +1046,7 @@ namespace mbs::app
     void Application::onPagePost(std::string const& text)
     {
         picojson::value data;
-        if (!picojson::parse(data, text).empty())
+        if (!util::parseJson(data, text).empty())
         {
             data = picojson::value(text);
         }
@@ -1081,7 +1082,7 @@ namespace mbs::app
         }
         std::string name = "none";
         picojson::value doc;
-        if (success && picojson::parse(doc, text).empty() && doc.is<picojson::object>())
+        if (success && util::parseJson(doc, text).empty() && doc.is<picojson::object>())
         {
             auto const& result = doc.get<picojson::object>();
             if (auto r = result.find("result"); r != result.end() && r->second.is<picojson::object>())

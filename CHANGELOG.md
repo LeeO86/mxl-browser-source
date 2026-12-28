@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **A request with very deep JSON could end the process.** JSON from requests, WebSockets, pages and files is now refused when it is nested deeper than 64 levels (HTTP 400).
+  - Tests: `tests/unit/test_json.cpp`.
 - **Removed output flows come back** (SPEC §9). When something outside removed an output flow or the whole domain directory while the function ran, it kept writing into memory no reader could open: `/readyz` stayed 200, no error was logged, and only a restart helped. The function now checks its flows once per second, creates missing ones again with the same ids, logs `mxl_flows_removed` / `mxl_flows_recreated` and counts them in `mxl_flows_recreated_total` (new). `/readyz` is 503 until they are back. Flows that are still there are not touched.
   - Tests: `tests/integration/flows_test.py` (video flow, audio flow, whole domain: new grains under the same id each time).
 - **A full state volume no longer destroys `config.json`** (SPEC §11). A change made while the volume was full replaced the file with an empty one, and the next start then ended with exit code 78. State files are now synced to the disk before they replace the old file; when that fails the old file stays and `config_save_failed` is logged.

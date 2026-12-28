@@ -11,6 +11,7 @@
 
 #include "config/config.hpp"
 #include "ograf/files.hpp"
+#include "util/json.hpp"
 #include "util/logging.hpp"
 
 namespace mbs::config
@@ -166,7 +167,7 @@ namespace mbs::config
         std::stringstream text;
         text << in.rdbuf();
         picojson::value doc;
-        auto const err = picojson::parse(doc, text.str());
+        auto const err = util::parseJson(doc, text.str());
         if (!err.empty())
         {
             throw std::runtime_error(_path + " is not valid JSON: " + err);

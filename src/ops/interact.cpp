@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "picojson/picojson.h"
+#include "util/json.hpp"
 
 namespace mbs::ops
 {
@@ -270,7 +271,7 @@ namespace mbs::ops
             return false;
         }
         picojson::value doc;
-        return picojson::parse(doc, raw).empty() && doc.is<picojson::object>() && text(doc.get<picojson::object>(), "type") == "preview_ack";
+        return util::parseJson(doc, raw).empty() && doc.is<picojson::object>() && text(doc.get<picojson::object>(), "type") == "preview_ack";
     }
 
     bool InteractHub::previewWindowOpen(int id) const
@@ -361,7 +362,7 @@ namespace mbs::ops
             else
             {
                 picojson::value doc;
-                std::string const parseError = picojson::parse(doc, raw);
+                std::string const parseError = util::parseJson(doc, raw);
                 if (!parseError.empty() || !doc.is<picojson::object>())
                 {
                     reject("invalid", "bad_message", "not a JSON object");

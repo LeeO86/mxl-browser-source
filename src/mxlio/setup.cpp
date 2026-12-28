@@ -11,6 +11,7 @@
 #include <sstream>
 
 #include "picojson/picojson.h"
+#include "util/json.hpp"
 #include "util/logging.hpp"
 
 namespace mbs::mxlio
@@ -76,7 +77,7 @@ namespace mbs::mxlio
         if (fs::exists(def))
         {
             picojson::value v;
-            auto const err = picojson::parse(v, readFile(def));
+            auto const err = util::parseJson(v, readFile(def));
             if (!err.empty() || !v.is<picojson::object>() || !v.get("id").is<std::string>() || v.get("id").get<std::string>().empty())
             {
                 throw std::runtime_error(def.string() + " has no id");

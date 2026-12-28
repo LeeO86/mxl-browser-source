@@ -2,6 +2,7 @@
 #include "app/ografbridge.hpp"
 
 #include "cef/runtime.hpp"
+#include "util/json.hpp"
 
 namespace mbs::app
 {
@@ -59,7 +60,7 @@ namespace mbs::app
         }
         auto& r = it->second->result;
         picojson::value doc;
-        if (!success || !picojson::parse(doc, text).empty() || !doc.is<picojson::object>())
+        if (!success || !util::parseJson(doc, text).empty() || !doc.is<picojson::object>())
         {
             r = {Kind::Unavailable, {}, "DevTools: " + text};
         }
