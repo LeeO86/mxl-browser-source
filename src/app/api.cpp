@@ -20,6 +20,7 @@
 #include "ograf/serverapi.hpp"
 #include "ops/widgets.hpp"
 #include "picojson/picojson.h"
+#include "util/json.hpp"
 #include "util/logging.hpp"
 #include "util/net.hpp"
 #include "util/proc.hpp"
@@ -72,7 +73,7 @@ namespace mbs::app
                 out = object{};
                 return true;
             }
-            if (!picojson::parse(doc, req.body).empty() || !doc.is<object>())
+            if (!util::parseJson(doc, req.body).empty() || !doc.is<object>())
             {
                 error(res, 400, "body must be a JSON object");
                 return false;
@@ -1194,7 +1195,7 @@ namespace mbs::app
         if (path == "/api/v1/config/import" && method == "POST")
         {
             value doc;
-            if (!picojson::parse(doc, req.body).empty())
+            if (!util::parseJson(doc, req.body).empty())
             {
                 error(res, 400, "not JSON");
                 return;

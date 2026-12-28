@@ -17,6 +17,6 @@ namespace mbs::ograf
     std::optional<std::string> readFile(std::string const& path);
     /// tmp + fsync + rename, also for the config document (SPEC §11). False when it failed; `path` is unchanged then.
     bool writeFileAtomic(std::string const& path, std::string const& text);
-    /// picojson::parse in one place; returns the error text (empty when it parsed).
+    /// util::parseJson (depth limit); returns the error text (empty when it parsed).
     std::string parseJson(picojson::value& out, std::string const& text);
 }

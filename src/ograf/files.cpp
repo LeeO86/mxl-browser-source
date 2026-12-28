@@ -10,6 +10,8 @@
 #include <random>
 #include <sstream>
 
+#include "util/json.hpp"
+
 namespace mbs::ograf
 {
     std::string randomId()
@@ -86,6 +88,6 @@ namespace mbs::ograf
 
     std::string parseJson(picojson::value& out, std::string const& text)
     {
-        return picojson::parse(out, text);
+        return util::parseJson(out, text);
     }
 }
