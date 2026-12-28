@@ -498,7 +498,7 @@ namespace mbs::cef
         return out;
     }
 
-    int executeSubprocess(int argc, char** argv)
+    __attribute__((no_stack_protector)) int executeSubprocess(int argc, char** argv)
     {
         CefMainArgs args(argc, argv);
         return CefExecuteProcess(args, app(), nullptr);

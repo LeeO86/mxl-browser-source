@@ -13,6 +13,7 @@
 - The audio writer tells MXL its real commit size (`maxCommitBatchSizeHint`: 960 samples at 50p, 801 at 59.94p) instead of 1.
 - `BROWSER_KEY_MODE=none` is a second name for `off` (YAML reads a bare `off` as false). Ids and outputs are the same.
 - `/widget/ograf` answers 400 to a wrong `layers` parameter.
+- Chromium's short-lived helper processes end cleanly instead of with "stack smashing detected" (a false alarm: Chromium changes the stack canary after the fork).
 - A version tag now creates the GitHub release from its CHANGELOG section, with the image digest and the example manifests (SPEC §15.4).
 - [`docs/contract-conformance.md`](docs/contract-conformance.md): what the function meets of the media function contract, and the gaps.
 
