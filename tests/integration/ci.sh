@@ -20,7 +20,7 @@ REGISTRY=docker.io/gemini2350/nmos-cpp-registry:sha-53481ff@sha256:3c2fa0793ce33
 HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$ART"
 cleanup() {
-    for c in "$NAME" mbs-it-sw mbs-it-registry; do
+    for c in "$NAME" mbs-it-sw mbs-it-a mbs-it-b mbs-it-c mbs-it-registry; do
         docker logs "$c" >"$ART/$c.log" 2>&1 || true
         docker rm -f "$c" >/dev/null 2>&1 || true
     done
@@ -54,6 +54,7 @@ OGRAF_REF=164fb10bb361e249bc0cd915b0af3d6ed70083d8
 OGRAF_SRC="$(mktemp -d)"
 curl -fsSL "https://codeload.github.com/ebu/ograf/tar.gz/$OGRAF_REF" | tar -xz -C "$OGRAF_SRC" --strip-components=1 "ograf-$OGRAF_REF/v1/examples"
 python3 ograf_test.py 127.0.0.1:8160 "$NAME" "$OGRAF_SRC/v1/examples"
+python3 flows_test.py 127.0.0.1:8160 "$NAME" "$DOMAIN"
 python3 nmos_test.py 127.0.0.1:8160 "$NAME" "$DOMAIN" 3312
 
 # G14 lifecycle. nmos_test.py restarted the container: wait until it is registered again.
@@ -95,4 +96,5 @@ python3 sw_test.py 127.0.0.1:8170 off-served "$HOST_IP" 18471
 docker logs mbs-it-sw >"$ART/mbs-it-sw-off.log" 2>&1 || true
 sw_container true
 python3 sw_test.py 127.0.0.1:8170 on "$HOST_IP" 18471
+python3 overlap_test.py "$IMAGE"
 echo "integration tests passed"

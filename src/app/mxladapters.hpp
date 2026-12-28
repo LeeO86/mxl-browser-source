@@ -3,11 +3,18 @@
 // samples through the flow writers.
 #pragma once
 
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
 
 #include <mxl/time.h>
 
@@ -80,40 +87,134 @@ namespace mbs::app
     class MxlOutputs final : public engine::Outputs
     {
     public:
-        MxlOutputs(std::unique_ptr<mxlio::VideoWriter> video, std::unique_ptr<mxlio::VideoWriter> key, std::unique_ptr<mxlio::AudioWriter> audio)
-            : _video(std::move(video))
-            , _key(std::move(key))
-            , _audio(std::move(audio))
+        /// Creates the flows and their writers in `domain` (the directory `dir`). Throws on failure.
+        MxlOutputs(mxlio::Domain& domain, std::string dir, mxlio::VideoFlowParams video, std::optional<mxlio::VideoFlowParams> key,
+            std::optional<mxlio::AudioFlowParams> audio)
+            : _domain(domain)
+            , _dir(std::move(dir))
+            , _video{std::move(video), nullptr, 0, -1}
+            , _key{std::move(key), nullptr, 0, -1}
+            , _audio{std::move(audio), nullptr, 0, -1}
         {
+            recreateMissing();
         }
+
+        ~MxlOutputs() override
+        {
+            release(_video, std::move(_video.writer));
+            release(_key, std::move(_key.writer));
+            release(_audio, std::move(_audio.writer));
+        }
+
+        MxlOutputs(MxlOutputs const&) = delete;
+        MxlOutputs& operator=(MxlOutputs const&) = delete;
 
         void writeVideo(std::uint64_t index, engine::GrainBuffers const& frame) override
         {
-            auto const status = frame.alpha.empty() ? _video->writeFrame(index, frame.fill.data(), frame.fill.size())
-                                                    : _video->writeFrameWithKey(index, frame.fill.data(), frame.fill.size(), frame.alpha.data(), frame.alpha.size());
-            failed(status, "video");
+            std::unique_lock const lock{_mutex, std::try_to_lock};
+            if (lock && _video.writer)
+            {
+                auto const status = frame.alpha.empty()
+                                        ? _video.writer->writeFrame(index, frame.fill.data(), frame.fill.size())
+                                        : _video.writer->writeFrameWithKey(index, frame.fill.data(), frame.fill.size(), frame.alpha.data(), frame.alpha.size());
+                failed(status, "video");
+            }
         }
 
         void writeKey(std::uint64_t index, engine::GrainBuffers const& frame) override
         {
-            if (_key)
+            std::unique_lock const lock{_mutex, std::try_to_lock};
+            if (lock && _key.writer)
             {
-                failed(_key->writeFrame(index, frame.key.data(), frame.key.size()), "key");
+                failed(_key.writer->writeFrame(index, frame.key.data(), frame.key.size()), "key");
             }
         }
 
         void writeAudio(std::uint64_t endSample, float const* interleaved, std::size_t frames) override
         {
-            if (_audio)
+            std::unique_lock const lock{_mutex, std::try_to_lock};
+            if (lock && _audio.writer)
             {
-                failed(_audio->write(endSample, interleaved, frames), "audio");
+                failed(_audio.writer->write(endSample, interleaved, frames), "audio");
             }
         }
 
         [[nodiscard]] std::uint64_t failures() const { return _failures.load(); }
-        [[nodiscard]] mxlio::VideoWriter const& video() const { return *_video; }
+
+        /// True when a flow this process writes is no longer in the domain directory (removed or
+        /// replaced from outside): the writer still writes, into memory no reader can open.
+        [[nodiscard]] bool missing() const { return missing(_video) || missing(_key) || missing(_audio); }
+
+        /// Creates the missing flows again, under the same ids; the others are not touched. Returns
+        /// how many. Throws on failure (the next call tries again). One thread only.
+        int recreateMissing() { return recreate(_video) + recreate(_key) + recreate(_audio); }
 
     private:
+        template<typename Params, typename Writer>
+        struct Output
+        {
+            std::optional<Params> params; // empty: this output is off
+            std::unique_ptr<Writer> writer;
+            ino_t inode = 0; // of the flow's data file; 0: no flow
+            int file = -1;   // that data file, only to lock it in release()
+        };
+
+        [[nodiscard]] std::string dataFile(util::Uuid const& id) const { return _dir + "/" + id.toString() + ".mxl-flow/data"; }
+
+        [[nodiscard]] ino_t inodeOf(util::Uuid const& id) const
+        {
+            struct stat st{};
+            return ::stat(dataFile(id).c_str(), &st) == 0 ? st.st_ino : 0;
+        }
+
+        template<typename Params, typename Writer>
+        [[nodiscard]] bool missing(Output<Params, Writer> const& output) const
+        {
+            return output.params && (output.inode == 0 || inodeOf(output.params->id) != output.inode);
+        }
+
+        /// Closes a writer. MXL then deletes the flow by its path when no one else locks the writer's
+        /// own data file. When that path no longer has our file, a flow there belongs to another
+        /// writer (a second instance with the same ids): a lock of our own keeps MXL from deleting it.
+        template<typename Params, typename Writer>
+        void release(Output<Params, Writer>& output, std::unique_ptr<Writer> writer)
+        {
+            if (output.file >= 0 && missing(output))
+            {
+                ::flock(output.file, LOCK_SH | LOCK_NB);
+            }
+            writer.reset();
+            if (output.file >= 0)
+            {
+                ::close(output.file);
+            }
+            output.file = -1;
+            output.inode = 0;
+        }
+
+        template<typename Params, typename Writer>
+        int recreate(Output<Params, Writer>& output)
+        {
+            if (!missing(output))
+            {
+                return 0;
+            }
+            // The mutex only covers the pointer moves: the tick thread never waits for a flow.
+            std::unique_ptr<Writer> writer;
+            {
+                std::lock_guard const lock{_mutex};
+                writer = std::move(output.writer);
+            }
+            release(output, std::move(writer)); // first: MXL gives a second writer of the same flow id the old memory
+            writer = std::make_unique<Writer>(_domain, *output.params, 1);
+            output.file = ::open(dataFile(output.params->id).c_str(), O_RDONLY | O_CLOEXEC);
+            struct stat st{};
+            output.inode = ::fstat(output.file, &st) == 0 ? st.st_ino : 0;
+            std::lock_guard const lock{_mutex};
+            output.writer = std::move(writer);
+            return 1;
+        }
+
         void failed(mxlStatus status, char const* flow)
         {
             if (status == MXL_STATUS_OK)
@@ -127,9 +228,12 @@ namespace mbs::app
             }
         }
 
-        std::unique_ptr<mxlio::VideoWriter> _video;
-        std::unique_ptr<mxlio::VideoWriter> _key;
-        std::unique_ptr<mxlio::AudioWriter> _audio;
+        mxlio::Domain& _domain;
+        std::string _dir;
+        std::mutex _mutex; // the writer pointers
+        Output<mxlio::VideoFlowParams, mxlio::VideoWriter> _video;
+        Output<mxlio::VideoFlowParams, mxlio::VideoWriter> _key;
+        Output<mxlio::AudioFlowParams, mxlio::AudioWriter> _audio;
         std::atomic<std::uint64_t> _failures{0};
     };
 }

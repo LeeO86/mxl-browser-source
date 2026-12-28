@@ -22,6 +22,7 @@
 #include "nmos/node.hpp"
 #include "ops/counters.hpp"
 #include "picojson/picojson.h"
+#include "util/json.hpp"
 #include "util/logging.hpp"
 #include "util/net.hpp"
 #include "util/uuid.hpp"
@@ -282,8 +283,7 @@ namespace mbs::app
         mxlio::DomainSetup setup;
         try
         {
-            setup = mxlio::prepareDomain(_cfg.mxlScanPath, _domainDir, _cfg.mxlOutputDomainId.empty() ? _ids.domain : _cfg.mxlOutputDomainId,
-                _cfg.label, _cfg.mxlHistoryNs, _cfg.requireTmpfs);
+            setup = mxlio::prepareDomain(_cfg.mxlScanPath, _domainDir, ownDomainId(), _cfg.label, _cfg.mxlHistoryNs, _cfg.requireTmpfs);
         }
         catch (mxlio::RootError const& ex)
         {
@@ -299,7 +299,7 @@ namespace mbs::app
         _domainId = setup.id;
         if (setup.mismatch)
         {
-            log::warn("domain_id_mismatch", {{"path", _domainDir}, {"kept", setup.id}});
+            log::error("domain_id_mismatch", {{"path", _domainDir}, {"existing", setup.id}, {"configured", ownDomainId()}, {"details", "keeping the existing id"}});
         }
         mxlio::raiseFileLimit();
 
@@ -320,33 +320,30 @@ namespace mbs::app
             video.rateNumerator = _cfg.format.rateNum;
             video.rateDenominator = _cfg.format.rateDen;
             video.withAlpha = _cfg.keyMode == config::KeyMode::V210a;
-            auto videoWriter = std::make_unique<mxlio::VideoWriter>(*_domain, video, 1);
-            std::unique_ptr<mxlio::VideoWriter> keyWriter;
+            std::optional<mxlio::VideoFlowParams> key;
             if (_cfg.keyMode == config::KeyMode::FillKey)
             {
-                mxlio::VideoFlowParams key = video;
-                key.id = uuid(_ids.keyFlow);
-                key.label = label + " Key";
-                key.description = "mxl-browser-source key (alpha as luma)";
-                key.groupHint = label + ":Key";
-                key.sourceId = uuid(_ids.keySource);
-                key.withAlpha = false;
-                keyWriter = std::make_unique<mxlio::VideoWriter>(*_domain, key, 1);
+                key = video;
+                key->id = uuid(_ids.keyFlow);
+                key->label = label + " Key";
+                key->description = "mxl-browser-source key (alpha as luma)";
+                key->groupHint = label + ":Key";
+                key->sourceId = uuid(_ids.keySource);
+                key->withAlpha = false;
             }
-            std::unique_ptr<mxlio::AudioWriter> audioWriter;
+            std::optional<mxlio::AudioFlowParams> audio;
             if (_cfg.audioChannels > 0)
             {
-                mxlio::AudioFlowParams audio;
-                audio.id = uuid(_ids.audioFlow);
-                audio.label = label + " Audio";
-                audio.description = "mxl-browser-source audio";
-                audio.groupHint = label + ":Audio";
-                audio.sourceId = uuid(_ids.audioSource);
-                audio.deviceId = uuid(_ids.device);
-                audio.channelCount = static_cast<std::uint32_t>(_cfg.audioChannels);
-                audioWriter = std::make_unique<mxlio::AudioWriter>(*_domain, audio, 1);
+                audio.emplace();
+                audio->id = uuid(_ids.audioFlow);
+                audio->label = label + " Audio";
+                audio->description = "mxl-browser-source audio";
+                audio->groupHint = label + ":Audio";
+                audio->sourceId = uuid(_ids.audioSource);
+                audio->deviceId = uuid(_ids.device);
+                audio->channelCount = static_cast<std::uint32_t>(_cfg.audioChannels);
             }
-            _outputs = std::make_unique<MxlOutputs>(std::move(videoWriter), std::move(keyWriter), std::move(audioWriter));
+            _outputs = std::make_unique<MxlOutputs>(*_domain, _domainDir, std::move(video), std::move(key), std::move(audio));
             _writersOpen.store(true);
         }
         catch (std::exception const& ex)
@@ -730,8 +727,11 @@ namespace mbs::app
         {
             _engine->stop();
         }
-        _writersOpen.store(false);
-        _outputs.reset(); // the writers close; readers see no new grains
+        {
+            std::lock_guard lock{_outputsMutex};
+            _writersOpen.store(false);
+            _outputs.reset(); // the writers close; readers see no new grains
+        }
         if (_browser && _browser->exists())
         {
             _browser->close();
@@ -1045,7 +1045,7 @@ namespace mbs::app
     void Application::onPagePost(std::string const& text)
     {
         picojson::value data;
-        if (!picojson::parse(data, text).empty())
+        if (!util::parseJson(data, text).empty())
         {
             data = picojson::value(text);
         }
@@ -1081,7 +1081,7 @@ namespace mbs::app
         }
         std::string name = "none";
         picojson::value doc;
-        if (success && picojson::parse(doc, text).empty() && doc.is<picojson::object>())
+        if (success && util::parseJson(doc, text).empty() && doc.is<picojson::object>())
         {
             auto const& result = doc.get<picojson::object>();
             if (auto r = result.find("result"); r != result.end() && r->second.is<picojson::object>())
@@ -1373,6 +1373,45 @@ namespace mbs::app
 
     // Once a second: reload timers (crash backoff, reload_interval_s), the renderer liveness
     // probe, the interaction timeout, and the CEF processes' memory.
+    // The own flows or the whole domain directory removed from outside: MXL reports no error for it,
+    // the grains go into memory no reader can open. Create them again (SPEC §9).
+    void Application::restoreOutputs()
+    {
+        std::lock_guard lock{_outputsMutex};
+        if (!_outputs || !_outputs->missing())
+        {
+            return;
+        }
+        if (_writersOpen.exchange(false))
+        {
+            log::warn("mxl_flows_removed", {{"domain", _domainDir}, {"details", "the output flows are gone from the domain directory, creating them again"}});
+        }
+        try
+        {
+            auto const setup = mxlio::prepareDomain(_cfg.mxlScanPath, _domainDir, _domainId, _cfg.label, _cfg.mxlHistoryNs, _cfg.requireTmpfs);
+            if (setup.mismatch)
+            {
+                throw std::runtime_error("the domain directory now has the id " + setup.id);
+            }
+            if (_domainId == ownDomainId())
+            {
+                _domain->garbageCollect(); // a dead flow in the place of ours
+            }
+            _metrics.inc("mxl_flows_recreated_total", {}, _outputs->recreateMissing());
+            _writersOpen.store(true);
+            _restoreError.clear();
+            log::info("mxl_flows_recreated", {{"domain", _domainDir}});
+        }
+        catch (std::exception const& ex)
+        {
+            if (_restoreError != ex.what()) // tried every second, logged once
+            {
+                _restoreError = ex.what();
+                log::error("mxl_flows_recreate_failed", {{"domain", _domainDir}, {"error", _restoreError}});
+            }
+        }
+    }
+
     void Application::supervisorLoop()
     {
         while (!_stopping.load())
@@ -1382,6 +1421,7 @@ namespace mbs::app
             {
                 break;
             }
+            restoreOutputs();
             auto const now = Clock::now();
             auto const source = _doc->source();
             bool reload = false;

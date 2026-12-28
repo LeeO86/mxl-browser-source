@@ -31,7 +31,7 @@ trap cleanup EXIT
 
 # avahi on the host (nmos-cpp's DNS-SD client in the container talks to it over D-Bus)
 if ! pgrep -x avahi-daemon >/dev/null; then
-    command -v avahi-daemon >/dev/null || sudo apt-get install -y -qq avahi-daemon >/dev/null
+    command -v avahi-daemon >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq avahi-daemon; } >/dev/null
     pgrep -x avahi-daemon >/dev/null || sudo systemctl start avahi-daemon
 fi
 for _ in $(seq 1 20); do pgrep -x avahi-daemon >/dev/null && break; sleep 0.5; done

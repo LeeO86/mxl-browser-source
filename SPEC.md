@@ -441,9 +441,10 @@ nmos-cpp swallows listener errors (`server.cpp` `open_listeners`): after the nod
 
 - `MXL_DOMAIN_SCAN_PATH` (default `/Volumes/mxl`) is the MXL root. **It MUST be a tmpfs:** at start the process checks it with `statfs` (`TMPFS_MAGIC`). If it is missing or not a tmpfs, the process logs `mxl_root_not_tmpfs` with the path and the fix ("mount a tmpfs at … or set BROWSER_REQUIRE_TMPFS=false for tests") and exits 78. `BROWSER_REQUIRE_TMPFS=false` is for CI and unit tests only.
 - Own domain: `MXL_OUTPUT_DOMAIN_DIR` (default `<scan path>/browser-source-<seed>`) with `MXL_OUTPUT_DOMAIN_ID` (default the UUIDv5 above). Created with `domain_def.json` and `options.json` (`urn:x-mxl:option:history_duration/v1.0` = `MXL_HISTORY_DURATION_NS`, default 200 ms) only when missing; never rewritten. An existing `domain_def.json` with another id is logged (`domain_id_mismatch`) and kept, and NMOS announces that id (test player 1.0.2). The process never writes into another domain or a mirror (`x-mxl-fabrics-agent.mirror`).
-- Writers: one per flow, opened at start and kept; flow definitions carry label, group hint and colorimetry. `mxlGarbageCollectFlows` once at start.
+- Writers: one per flow, opened at start and kept; flow definitions carry label, group hint and colorimetry. `mxlGarbageCollectFlows` at start and before removed flows are created again.
+- Flows removed from outside (another process deleted a flow or the whole domain directory): MXL reports no error to the writer, so the function compares the flow's data file with the one it opened once per second and creates what is missing again, with the same ids (`mxl_flows_removed`, `mxl_flows_recreated`, `mxl_flows_recreated_total`). Flows that are still there are not touched. `/readyz` is 503 while a flow is missing. A directory that came back with another domain id is not written to; that is logged and tried again. When a second instance with the same ids was faster, its flow is opened and never deleted.
 - MXL keeps one file descriptor per grain: the process raises `RLIMIT_NOFILE` soft to hard at start (test player, SRT gateway and fabrics agent all hit Docker's 1024).
-- `MXL_CLEANUP_ON_EXIT=true` removes the own domain on SIGTERM (after the writers are closed); default `false`, the platform sets `true` for productions.
+- `MXL_CLEANUP_ON_EXIT=true` removes the own domain on SIGTERM (after the writers are closed), unless another process still writes a flow in it (`domain_cleanup_skipped`: two instances with the same settings overlap); default `false`, the platform sets `true` for productions.
 
 ## 10. Web UI and HTTP API
 
@@ -544,7 +545,7 @@ The contract of mxl-webrtc-monitor 1.3.0, mxl-replay 1.4.0 and mxl-color-correct
 
 Precedence: environment > `BROWSER_CONFIG_FILE` (default `/config/config.json`) > defaults. Unknown environment variables are ignored (CI exports `NMOS_CPP_REF`, which once made the multiviewer exit 78). An invalid value exits 78 with the key and the reason; values are never logged when a key is marked secret.
 
-The file is one JSON document, written atomically by the UI and the API (`tmp` + `rename`) and readable by hand:
+The file is one JSON document, written atomically by the UI and the API (`tmp` + `fsync` + `rename`; a failed write keeps the old file and logs `config_save_failed`) and readable by hand:
 
 ```json
 {
@@ -692,6 +693,7 @@ Prefix `mxl_browser_source_`. Durations in seconds with millisecond buckets.
 | `interact_sessions` | gauge | – (controlling sessions, 0 or 1) |
 | `interaction_events_total` | counter | `type`, `result` (`ok`, `rejected`, `dropped`) |
 | `preview_frames_total` | counter | – (preview frames sent; until 1.3.1 also those a blocked client never took) |
+| `mxl_flows_recreated_total` | counter | – (output flows created again after they were removed from outside, §9) |
 | `preview_frames_dropped_total` | counter | – (preview frames dropped because the client's socket was full or, with `preview_ack`, 2 previews were unanswered, §7.3) |
 | `websocket_stuck_closes_total` | counter | `reason` (`outbox_size`, `outbox_age`, `preview_not_taken`; WebSockets closed because the client did not read, §7.3; 1.3.4) |
 | `devtools_sessions` | gauge | – |

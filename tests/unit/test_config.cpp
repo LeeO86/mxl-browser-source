@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: MIT
 #include <doctest/doctest.h>
 
+#include <unistd.h>
+
+#include <filesystem>
+#include <fstream>
 #include <map>
+#include <sstream>
 #include <string>
 
 #include "config/config.hpp"
+#include "config/document.hpp"
 
 using namespace mbs::config;
 
@@ -173,4 +179,29 @@ TEST_CASE("OGraf settings: network modes and CORS origins")
     CHECK(load({{"BROWSER_OGRAF_CORS_ORIGINS", "https://a.example https://b.example"}}).ografCorsOrigins.size() == 2);
     CHECK_THROWS_AS(load({{"BROWSER_OGRAF_CORS_ORIGINS", "*"}}), mbs::config::ConfigError);
     CHECK_THROWS_AS(load({{"BROWSER_OGRAF_CORS_ORIGINS", "controller.example"}}), mbs::config::ConfigError);
+}
+
+TEST_CASE("a full volume keeps the old config document")
+{
+    namespace fs = std::filesystem;
+    auto const dir = fs::temp_directory_path() / ("mbs-config-" + std::to_string(::getpid()));
+    fs::create_directories(dir);
+    auto const path = dir / "config.json";
+    auto const read = [&] {
+        std::ifstream in(path);
+        std::stringstream text;
+        text << in.rdbuf();
+        return text.str();
+    };
+    Document doc(path.string());
+    REQUIRE(doc.setSender("audio", false));
+    auto const good = read();
+    REQUIRE(good.find("audio") != std::string::npos);
+    // The temporary file is written to /dev/full: every write fails with ENOSPC when it is flushed.
+    fs::create_symlink("/dev/full", dir / "config.json.tmp");
+    CHECK_FALSE(doc.setSender("video", false));
+    CHECK(read() == good);
+    CHECK(doc.setSender("video", false)); // room again
+    CHECK(read().find("video") != std::string::npos);
+    fs::remove_all(dir);
 }

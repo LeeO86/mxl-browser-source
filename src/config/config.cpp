@@ -12,6 +12,7 @@
 #include <sstream>
 
 #include "picojson/picojson.h"
+#include "util/json.hpp"
 
 extern char** environ;
 
@@ -350,7 +351,7 @@ namespace mbs::config
         c.nmosTagsJson = get("NMOS_TAGS").empty() ? "{}" : get("NMOS_TAGS");
         {
             picojson::value v;
-            auto const err = picojson::parse(v, c.nmosTagsJson);
+            auto const err = util::parseJson(v, c.nmosTagsJson);
             if (!err.empty() || !v.is<picojson::object>())
             {
                 throw ConfigError("NMOS_TAGS", "must be a JSON object of string arrays");

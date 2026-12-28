@@ -87,6 +87,7 @@ if(MBS_BUILD_TESTS)
         tests/unit/test_httpserver.cpp
         tests/unit/test_ids.cpp
         tests/unit/test_interact.cpp
+        tests/unit/test_json.cpp
         tests/unit/test_keymap.cpp
         tests/unit/test_ograf.cpp
         tests/unit/test_proc.cpp
