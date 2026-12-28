@@ -533,8 +533,8 @@ The contract of mxl-webrtc-monitor 1.3.0, mxl-replay 1.4.0 and mxl-color-correct
   app and keeps it for the browser tab. A bad `theme` answers 400, an unknown widget 404; other query
   parameters are ignored. These routes carry `Content-Security-Policy: frame-ancestors
   <WIDGET_FRAME_ANCESTORS>` and no `X-Frame-Options`.
-- `ograf` (1.3.0, `min_size` 640×480, parameter `layers`: a comma list of 1…8, other values ignored, default
-  all): the Graphics tab's preview, layers and form for the listed layers (the first one selected), without
+- `ograf` (1.3.0, `min_size` 640×480, parameter `layers`: a comma list of 1…8, anything else answers 400,
+  default all): the Graphics tab's preview, layers and form for the listed layers (the first one selected), without
   the library (upload, delete) and the mode switch. `GET /widget/ograf[?theme=…&layers=1,2]`; same rules as
   `interaction`.
 - The page posts `{type: "widget-ready"}` once it shows the preview, and `{type: "widget-size", w, h}` then
