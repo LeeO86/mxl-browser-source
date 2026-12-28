@@ -11,6 +11,16 @@
   - Tests: `tests/integration/flows_test.py` (video flow, audio flow, whole domain: new grains under the same id each time).
 - **A full state volume no longer destroys `config.json`** (SPEC §11). A change made while the volume was full replaced the file with an empty one, and the next start then ended with exit code 78. State files are now synced to the disk before they replace the old file; when that fails the old file stays and `config_save_failed` is logged.
   - Tests: unit test with a device that is always full.
+- **`/readyz` stays 200 when the registry goes away later** (SPEC §10.5). It waits until the node was registered once since the start. The body has the new fields `nmos_registered` (now) and `timing_trusted`.
+- **New metrics** (SPEC §12): `timing_trusted` (0 when the host clock has a wrong TAI offset; also logged at start as `timing_untrusted`), `realtime_active` (1 when the tick thread runs `SCHED_FIFO`), and `gpu_process_crashes_total`, which the documentation named but nothing counted.
+- **Counters above one million are exact on `/metrics`.** They were rounded to 6 digits, so for example `grains_total` moved in steps after 5.5 hours at 50p.
+- **Only the own MXL domain is cleaned up** (SPEC §9). `MXL_CLEANUP_ON_EXIT` reads the domain id again before it removes the directory and leaves a directory with another id or with another domain inside; dead flows are cleaned up at start only in a directory with the own id.
+- The audio writer tells MXL its real commit size (`maxCommitBatchSizeHint`: 960 samples at 50p, 801 at 59.94p) instead of 1.
+- `BROWSER_KEY_MODE=none` is a second name for `off` (YAML reads a bare `off` as false). Ids and outputs are the same.
+- `/widget/ograf` answers 400 to a wrong `layers` parameter.
+- Chromium's short-lived helper processes end cleanly instead of with "stack smashing detected" (a false alarm: Chromium changes the stack canary after the fork).
+- A version tag now creates the GitHub release from its CHANGELOG section, with the image digest and the example manifests (SPEC §15.4).
+- [`docs/contract-conformance.md`](docs/contract-conformance.md): what the function meets of the media function contract, and the gaps.
 
 ## 1.4.0 (2026-11-06)
 
@@ -24,7 +34,7 @@
 
 ## 1.3.4 (2026-11-05)
 
-- **Interaction preview shows every new picture** (SPEC §7.3). The WebSocket preview waited only 20 ms for a new preview and otherwise sent the previous JPEG again: on a busy page (YouTube on test-all-gfx) about 2 of 9 frames per second were new, so the preview stood still for seconds. It now waits for the preview like `preview.jpg` (up to 100 ms), and a session never gets the same picture twice.
+- **Interaction preview shows every new picture** (SPEC §7.3). The WebSocket preview waited only 20 ms for a new preview and otherwise sent the previous JPEG again: on a busy page (YouTube in a test production) about 2 of 9 frames per second were new, so the preview stood still for seconds. It now waits for the preview like `preview.jpg` (up to 100 ms), and a session never gets the same picture twice.
   - Tests: `tests/integration/interact_test.py` (a moving page: no frame repeats the previous picture).
 - **Stuck closes are logged and counted** (SPEC §7.3, §12). A WebSocket closed because its client did not read (which ends interaction control) logs `websocket_stuck_close` with the client and reason and counts `websocket_stuck_closes_total{reason}` (`outbox_size`, `outbox_age`, `preview_not_taken`; at 0 from the start).
   - Tests: `tests/unit/test_httpserver.cpp` (each reason reported once), `tests/unit/test_counters.cpp`, `tests/integration/metrics_test.py`, `interact_test.py`.
@@ -132,7 +142,7 @@ First image with H.264/H.265, built from 1.3.3; from 1.3.4 on every release also
 
 - Interaction window: back, forward and reload buttons next to the Interact toggle (`POST /api/v1/source/back` and `/forward`; `can_go_back` and `can_go_forward` in the page state, from CEF's `OnLoadingStateChange`).
 - Text can be selected with the mouse. Moves while a button was down did not carry the button flag (`EVENTFLAG_LEFT_MOUSE_BUTTON`), and Chromium ends a drag at the first such move. The server now keeps the buttons that are down and puts them on every down, move and up; a click focuses the page first; a leave or the end of control releases a button still down. Double and triple click select a word and a line.
-- WebAuthn is hidden from pages by default (`BROWSER_WEBAUTHN=false`, new): windowless CEF cannot show Chromium's passkey or QR code dialog, so a sign-in page that offered a passkey (Microsoft Entra ID behind Zscaler) hung. Without `PublicKeyCredential` sign-in pages offer push, a code or a password (Entra's sign-in options no longer list the passkey).
+- WebAuthn is hidden from pages by default (`BROWSER_WEBAUTHN=false`, new): windowless CEF cannot show Chromium's passkey or QR code dialog, so a sign-in page that offered a passkey (Microsoft Entra ID behind a corporate proxy) hung. Without `PublicKeyCredential` sign-in pages offer push, a code or a password (Entra's sign-in options no longer list the passkey).
 
 ## 1.0.1 - 2026-10-06
 

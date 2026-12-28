@@ -54,6 +54,36 @@ TEST_CASE("the own domain must be on a tmpfs: the root or the domain directory")
     fs::remove_all(disk);
 }
 
+TEST_CASE("only the own domain is removed")
+{
+    fs::path const root = "/dev/shm/mbs-remove-" + std::to_string(::getpid());
+    fs::create_directories(root);
+    std::string const own = "2e3021a6-6093-5d97-a25d-341aade2db6a";
+    std::string const other = "7d1f3a52-0a0e-5d3c-8f0e-6d0f3a1b2c4d";
+    auto const make = [&](fs::path const& dir, std::string const& id) { (void)prepareDomain(root.string(), dir.string(), id, "t", 200'000'000, true); };
+
+    make(root / "a", own);
+    CHECK(removeDomain(root.string(), (root / "a").string(), own));
+    CHECK_FALSE(fs::exists(root / "a"));
+    CHECK_FALSE(removeDomain(root.string(), (root / "a").string(), own)); // already gone
+
+    make(root / "b", other); // another id
+    CHECK_FALSE(removeDomain(root.string(), (root / "b").string(), own));
+    CHECK(fs::exists(root / "b" / "domain_def.json"));
+
+    make(root / "c", own); // another domain inside
+    make(root / "c" / "inner", other);
+    CHECK_FALSE(removeDomain(root.string(), (root / "c").string(), own));
+    CHECK(fs::exists(root / "c" / "inner" / "domain_def.json"));
+
+    make(root / "d", own); // a mirror
+    std::ofstream(root / "d" / "x-mxl-fabrics-agent.mirror") << "x";
+    CHECK_FALSE(removeDomain(root.string(), (root / "d").string(), own));
+    CHECK_FALSE(removeDomain(root.string(), root.string(), own));
+    CHECK(fs::exists(root / "d"));
+    fs::remove_all(root);
+}
+
 TEST_CASE("a domain another process writes in is not removed")
 {
     fs::path const root = "/dev/shm/mbs-overlap-" + std::to_string(::getpid());
@@ -64,10 +94,10 @@ TEST_CASE("a domain another process writes in is not removed")
     std::ofstream(flow / "data") << "x";
     int const writer = ::open((flow / "data").c_str(), O_RDWR);
     REQUIRE(::flock(writer, LOCK_SH) == 0); // what an MXL writer holds
-    CHECK_FALSE(removeDomain(root.string(), dir.string()));
+    CHECK_FALSE(removeDomain(root.string(), dir.string(), "2e3021a6-6093-5d97-a25d-341aade2db6a"));
     CHECK(fs::exists(flow / "data"));
     ::close(writer);
-    CHECK(removeDomain(root.string(), dir.string()));
+    CHECK(removeDomain(root.string(), dir.string(), "2e3021a6-6093-5d97-a25d-341aade2db6a"));
     CHECK_FALSE(fs::exists(dir));
     fs::remove_all(root);
 }

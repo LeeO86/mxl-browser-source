@@ -92,6 +92,8 @@ namespace mbs::app
             std::optional<mxlio::AudioFlowParams> audio)
             : _domain(domain)
             , _dir(std::move(dir))
+            // Samples per commit: one grain period, rounded up (1080p50: 960, 59.94: 801).
+            , _audioBatch(static_cast<int>((48000 * video.rateDenominator + video.rateNumerator - 1) / video.rateNumerator))
             , _video{std::move(video), nullptr, 0, -1}
             , _key{std::move(key), nullptr, 0, -1}
             , _audio{std::move(audio), nullptr, 0, -1}
@@ -147,7 +149,7 @@ namespace mbs::app
 
         /// Creates the missing flows again, under the same ids; the others are not touched. Returns
         /// how many. Throws on failure (the next call tries again). One thread only.
-        int recreateMissing() { return recreate(_video) + recreate(_key) + recreate(_audio); }
+        int recreateMissing() { return recreate(_video, 1) + recreate(_key, 1) + recreate(_audio, _audioBatch); }
 
     private:
         template<typename Params, typename Writer>
@@ -193,7 +195,7 @@ namespace mbs::app
         }
 
         template<typename Params, typename Writer>
-        int recreate(Output<Params, Writer>& output)
+        int recreate(Output<Params, Writer>& output, int commitBatchHint)
         {
             if (!missing(output))
             {
@@ -206,7 +208,7 @@ namespace mbs::app
                 writer = std::move(output.writer);
             }
             release(output, std::move(writer)); // first: MXL gives a second writer of the same flow id the old memory
-            writer = std::make_unique<Writer>(_domain, *output.params, 1);
+            writer = std::make_unique<Writer>(_domain, *output.params, commitBatchHint);
             output.file = ::open(dataFile(output.params->id).c_str(), O_RDONLY | O_CLOEXEC);
             struct stat st{};
             output.inode = ::fstat(output.file, &st) == 0 ? st.st_ino : 0;
@@ -230,6 +232,7 @@ namespace mbs::app
 
         mxlio::Domain& _domain;
         std::string _dir;
+        int _audioBatch;
         std::mutex _mutex; // the writer pointers
         Output<mxlio::VideoFlowParams, mxlio::VideoWriter> _video;
         Output<mxlio::VideoFlowParams, mxlio::VideoWriter> _key;

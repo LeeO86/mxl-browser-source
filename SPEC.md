@@ -7,7 +7,7 @@ Functional inspiration: the OBS Browser Source and its "Interact" window (`obspr
 
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in RFC 2119.
 
-The platform guideline G1–G14 (the private platform repository, `docs/requests/leeo86-v1-readiness.md`, "contract v1.0.0") and the follow-ups after the v1 releases (`docs/requests/leeo86-v1-followups.md`) apply in full. Where this document and the guideline disagree, the guideline wins; §20 lists every such conflict. Statements marked **(spike)** are not proven for the pinned CEF version and are settled by the spikes in §19 before the code depends on them.
+The platform guideline for media functions G1–G14 ("contract v1.0.0") and the follow-ups after the v1 releases apply in full. Where this document and the guideline disagree, the guideline wins; §20 lists every such conflict. Statements marked **(spike)** are not proven for the pinned CEF version and are settled by the spikes in §19 before the code depends on them.
 
 ---
 
@@ -228,7 +228,7 @@ Calls before `OnLoadEnd` are queued and run after injection, in order (CasparCG 
 
 No dialog ever waits for an operator: the output MUST NOT stall on a modal.
 
-WebAuthn needs Chromium's own dialog (passkey picker, security key prompt, the QR code for a phone), which only the Chrome runtime shows, in a native window; windowless CEF (always Alloy style) cannot show it and the container has no authenticator. A request would wait until its timeout, and a sign-in page that offers a passkey (Microsoft Entra ID behind Zscaler) hangs. Hidden (`disable-blink-features=WebAuth`), sign-in pages that check for `PublicKeyCredential` offer their other methods: Authenticator push, a code, a password (Entra's "Sign-in options" then lack "Face, fingerprint, PIN or security key"). A page that calls `navigator.credentials` with `publicKey` without checking still waits until its own timeout. `BROWSER_WEBAUTHN=true` restores Chromium's default. A sign-in survives restarts only with `BROWSER_PROFILE=persistent`; a tenant that allows passkeys only cannot sign in here.
+WebAuthn needs Chromium's own dialog (passkey picker, security key prompt, the QR code for a phone), which only the Chrome runtime shows, in a native window; windowless CEF (always Alloy style) cannot show it and the container has no authenticator. A request would wait until its timeout, and a sign-in page that offers a passkey (Microsoft Entra ID behind a corporate proxy) hangs. Hidden (`disable-blink-features=WebAuth`), sign-in pages that check for `PublicKeyCredential` offer their other methods: Authenticator push, a code, a password (Entra's "Sign-in options" then lack "Face, fingerprint, PIN or security key"). A page that calls `navigator.credentials` with `publicKey` without checking still waits until its own timeout. `BROWSER_WEBAUTHN=true` restores Chromium's default. A sign-in survives restarts only with `BROWSER_PROFILE=persistent`; a tenant that allows passkeys only cannot sign in here.
 
 `permission_denied_total` counts only the requests Chromium passes to the handler. In CEF 144 geolocation, notifications, clipboard read and MIDI are already `denied` in the profile before any request, so Chromium refuses them itself and they are not counted. Camera and microphone reach the handler only when a capture device exists.
 
@@ -441,10 +441,10 @@ nmos-cpp swallows listener errors (`server.cpp` `open_listeners`): after the nod
 
 - `MXL_DOMAIN_SCAN_PATH` (default `/Volumes/mxl`) is the MXL root. **It MUST be a tmpfs:** at start the process checks it with `statfs` (`TMPFS_MAGIC`). If it is missing or not a tmpfs, the process logs `mxl_root_not_tmpfs` with the path and the fix ("mount a tmpfs at … or set BROWSER_REQUIRE_TMPFS=false for tests") and exits 78. `BROWSER_REQUIRE_TMPFS=false` is for CI and unit tests only.
 - Own domain: `MXL_OUTPUT_DOMAIN_DIR` (default `<scan path>/browser-source-<seed>`) with `MXL_OUTPUT_DOMAIN_ID` (default the UUIDv5 above). Created with `domain_def.json` and `options.json` (`urn:x-mxl:option:history_duration/v1.0` = `MXL_HISTORY_DURATION_NS`, default 200 ms) only when missing; never rewritten. An existing `domain_def.json` with another id is logged (`domain_id_mismatch`) and kept, and NMOS announces that id (test player 1.0.2). The process never writes into another domain or a mirror (`x-mxl-fabrics-agent.mirror`).
-- Writers: one per flow, opened at start and kept; flow definitions carry label, group hint and colorimetry. `mxlGarbageCollectFlows` at start and before removed flows are created again.
+- Writers: one per flow, opened at start and kept; flow definitions carry label, group hint and colorimetry. `mxlGarbageCollectFlows` at start and before removed flows are created again, only when the directory has the own domain id. The audio writer announces one grain period as its commit size.
 - Flows removed from outside (another process deleted a flow or the whole domain directory): MXL reports no error to the writer, so the function compares the flow's data file with the one it opened once per second and creates what is missing again, with the same ids (`mxl_flows_removed`, `mxl_flows_recreated`, `mxl_flows_recreated_total`). Flows that are still there are not touched. `/readyz` is 503 while a flow is missing. A directory that came back with another domain id is not written to; that is logged and tried again. When a second instance with the same ids was faster, its flow is opened and never deleted.
 - MXL keeps one file descriptor per grain: the process raises `RLIMIT_NOFILE` soft to hard at start (test player, SRT gateway and fabrics agent all hit Docker's 1024).
-- `MXL_CLEANUP_ON_EXIT=true` removes the own domain on SIGTERM (after the writers are closed), unless another process still writes a flow in it (`domain_cleanup_skipped`: two instances with the same settings overlap); default `false`, the platform sets `true` for productions.
+- `MXL_CLEANUP_ON_EXIT=true` removes the own domain on SIGTERM (after the writers are closed). The id is read again first: a directory with another id, a mirror, or one with another domain inside stays (`domain_cleanup_refused`), and so does one another process still writes a flow in (`domain_cleanup_skipped`: two instances with the same settings overlap); default `false`, the platform sets `true` for productions.
 
 ## 10. Web UI and HTTP API
 
@@ -502,7 +502,7 @@ The UI MUST work inside an iframe (no `X-Frame-Options: DENY`): the platform's p
 | GET, POST, PUT, DELETE | `/ograf/v1/…` | OGraf Server API v1 (§4.6, `docs/ograf.md` §6); same token rule |
 | GET | `/widgets`, `/widget/interaction`, `/widget/ograf` | §10.6 (outside `/api/v1`, no token) |
 
-With `BROWSER_API_TOKEN` set, every `/api/v1/…` and `/devtools/…` request needs `Authorization: Bearer <token>` (the UI asks once). Empty (default) means no token: on the platform the ingress has no authentication and the decision is the platform's (FlowXer runs without a token there, D-092).
+With `BROWSER_API_TOKEN` set, every `/api/v1/…` and `/devtools/…` request needs `Authorization: Bearer <token>` (the UI asks once). Empty (default) means no token: on the platform the ingress has no authentication and the decision is the platform's.
 
 ### 10.4 DevTools
 
@@ -513,7 +513,7 @@ With `BROWSER_API_TOKEN` set, every `/api/v1/…` and `/devtools/…` request ne
 ### 10.5 Ops
 
 - `/livez`: the process and the CEF message loop answer (a UI-thread task completes within 2 s).
-- `/readyz`: 200 when the browser exists, the writers are open and, with a registry configured, the node is on the Query API. A page that fails to load does not make the function unready (the output holds); a CEF that cannot start does.
+- `/readyz`: 200 when the browser exists, the writers are open and, with a registry configured, the node was on the Query API at least once since the start. A registry lost later does not change the code; `nmos_registered` in the body and the metric show it. `timing_trusted` in the body is false when CLOCK_TAI − CLOCK_REALTIME is not 37 s (logged at start as `timing_untrusted`; the function starts anyway). A page that fails to load does not make the function unready (the output holds); a CEF that cannot start does.
 - `/statusz`: human-readable summary.
 - `/metrics`: §12.
 
@@ -533,8 +533,8 @@ The contract of mxl-webrtc-monitor 1.3.0, mxl-replay 1.4.0 and mxl-color-correct
   app and keeps it for the browser tab. A bad `theme` answers 400, an unknown widget 404; other query
   parameters are ignored. These routes carry `Content-Security-Policy: frame-ancestors
   <WIDGET_FRAME_ANCESTORS>` and no `X-Frame-Options`.
-- `ograf` (1.3.0, `min_size` 640×480, parameter `layers`: a comma list of 1…8, other values ignored, default
-  all): the Graphics tab's preview, layers and form for the listed layers (the first one selected), without
+- `ograf` (1.3.0, `min_size` 640×480, parameter `layers`: a comma list of 1…8, anything else answers 400,
+  default all): the Graphics tab's preview, layers and form for the listed layers (the first one selected), without
   the library (upload, delete) and the mode switch. `GET /widget/ograf[?theme=…&layers=1,2]`; same rules as
   `interaction`.
 - The page posts `{type: "widget-ready"}` once it shows the preview, and `{type: "widget-size", w, h}` then
@@ -599,7 +599,7 @@ The file is one JSON document, written atomically by the UI and the API (`tmp` +
 | `BROWSER_CONFIG_FILE` | `<state>/config.json` | yes | the document above |
 | `BROWSER_LABEL` | `Browser` | yes | sender label prefix and group hint |
 | `BROWSER_FORMAT` | `1080p50` | yes | §5.6 |
-| `BROWSER_KEY_MODE` | `off` | yes | `off`, `v210a`, `fill_key` |
+| `BROWSER_KEY_MODE` | `off` | yes | `off` (or `none`: YAML reads a bare `off` as false), `v210a`, `fill_key` |
 | `BROWSER_FILL` | `straight` | yes | `straight` or `premultiplied` fill with a key |
 | `BROWSER_AUDIO_CHANNELS` | 2 | yes | 0, 2, 8, 16 |
 | `BROWSER_AUDIO_BUFFER_MS` | 60 | yes | FIFO target |
@@ -683,7 +683,7 @@ Prefix `mxl_browser_source_`. Durations in seconds with millisecond buckets.
 | `page_loads_total` | counter | `result` (`ok`, `error`, `blocked`) |
 | `page_load_seconds` | histogram | – |
 | `renderer_crashes_total` | counter | `reason` |
-| `gpu_process_crashes_total` | counter | – |
+| `gpu_process_crashes_total` | counter | – (starts of Chromium's GPU process after the first one; CEF does not report its end) |
 | `page_hangs_total` | counter | – |
 | `js_dialogs_total` | counter | `type` |
 | `popups_blocked_total`, `downloads_blocked_total` | counter | – |
@@ -698,7 +698,9 @@ Prefix `mxl_browser_source_`. Durations in seconds with millisecond buckets.
 | `websocket_stuck_closes_total` | counter | `reason` (`outbox_size`, `outbox_age`, `preview_not_taken`; WebSockets closed because the client did not read, §7.3; 1.3.4) |
 | `devtools_sessions` | gauge | – |
 | `sender_enabled` | gauge | `sender` |
-| `nmos_registered` | gauge | – |
+| `nmos_registered` | gauge | – (on the Query API now) |
+| `timing_trusted` | gauge | – (1: CLOCK_TAI − CLOCK_REALTIME is 37 s) |
+| `realtime_active` | gauge | – (1: the tick thread runs `SCHED_FIFO`, §2.2) |
 | `ograf_actions_total` | counter | `action` (`load`, `play`, `stop`, `update`, `custom`, `clear`), `result` (`ok`, `error`, `timeout`) |
 | `ograf_action_seconds` | histogram | `action` (until the graphic's promise settles) |
 | `ograf_layers` | gauge | `state` (`empty`, `loading`, `ready`, `on`, `stopped`, `error`) |
@@ -718,7 +720,7 @@ Startup order: parse and validate settings (78) → check the own domain is on a
 | --- | --- | --- | --- |
 | Renderer crash | `OnRenderProcessTerminated` | output holds the last frame (or per `BROWSER_ON_PAGE_ERROR`), audio silent, `renderer_crashes_total` | reload after 1 s, then 2, 5, 10, 30 s backoff; state `crashed` until loaded; after 5 crashes in 10 min state `error` and no automatic reload until an operator reloads |
 | Page hang (JS loop) | the renderer's main thread does not answer a DevTools `Runtime.evaluate("1")` probe (sent every second while the page is loaded) within `BROWSER_HANG_TIMEOUT_MS`, or `OnRenderProcessUnresponsive`. Missing paints cannot tell: a static page paints nothing | hold; `page_hangs_total` | terminate the renderer (`OnRenderProcessUnresponsive` callback, else SIGKILL to the browser's renderer processes; close and recreate the browser only when none is found) and continue as a crash (`renderer_crashes_total{reason="hung"}`) |
-| GPU process crash / GPU lost | `gpu_process_crashes_total` from the log and missing paints | hold while Chromium restarts the GPU process | Chromium falls back to software compositing after repeated GPU crashes; the function reports the real mode (§5.5) and raises the alarm `render_degraded`; a restart of the pod returns to GPU mode |
+| GPU process crash / GPU lost | `gpu_process_crashes_total` (Chromium starts the process again) | hold while Chromium restarts the GPU process | Chromium falls back to software compositing after repeated GPU crashes; the function reports the real mode (§5.5) and raises the alarm `render_degraded`; a restart of the pod returns to GPU mode |
 | Page load error | `OnLoadError` | per `BROWSER_ON_PAGE_ERROR` | retry with backoff when the source document says so (`reload_interval_s` or an operator reload) |
 | Memory growth | `cef_processes_resident_bytes` over `BROWSER_MAX_RESIDENT_MB` (default 0 = off) | warning event | optional automatic reload |
 | CEF cannot start | `CefInitialize` fails | – | exit 75 |
@@ -761,11 +763,11 @@ The browser runs web content that the function does not control: a template from
 
 ### 14.4 Network
 
-Recommended NetworkPolicy (the platform decides): ingress to `WEB_PORT` only from the ingress controller, to `NMOS_PORT` only from the registry, the crosspoint and the platform's control namespace; egress to DNS, the NMOS registry (8010, 8011), the configured graphics servers or the Zscaler proxy (`gateway.zscloud.net:10268`) when internet pages are allowed, nothing else in the cluster.
+Recommended NetworkPolicy (the platform decides): ingress to `WEB_PORT` only from the ingress controller, to `NMOS_PORT` only from the registry, the crosspoint and the platform's control namespace; egress to DNS, the NMOS registry (8010, 8011), the configured graphics servers or the outgoing proxy when internet pages are allowed, nothing else in the cluster.
 
 ### 14.5 Proxy and CA
 
-- Internet access in the lab goes through Zscaler with TLS interception. Chromium does not read `SSL_CERT_FILE`; it trusts certificates in its NSS database. At start the process imports every PEM in `BROWSER_CA_DIR` with `certutil -A -t "C,,"` into `$HOME/.pki/nssdb` (Strom). `HOME` is a writable directory (`/tmp/home`).
+- Internet access in the lab goes through a proxy with TLS interception. Chromium does not read `SSL_CERT_FILE`; it trusts certificates in its NSS database. At start the process imports every PEM in `BROWSER_CA_DIR` with `certutil -A -t "C,,"` into `$HOME/.pki/nssdb` (Strom). `HOME` is a writable directory (`/tmp/home`).
 - `HTTPS_PROXY`/`NO_PROXY` become `--proxy-server` and `--proxy-bypass-list`. Pods on the platform get no proxy by default; a production that needs internet pages sets them.
 
 ### 14.6 Other rules
@@ -783,8 +785,8 @@ Recommended NetworkPolicy (the platform decides): ingress to `WEB_PORT` only fro
 - Runtime packages: the NSS, ATK, DRM, GBM, xkbcommon, cups, pango, cairo and ALSA libraries CEF needs (FlowXer's list without Xvfb when spike S3 passes), `libnss3-tools` (certutil), `fontconfig` and fonts: `fonts-dejavu-core`, `fonts-liberation2` (metric-compatible Arial/Times/Courier), `fonts-noto-core`, `fonts-noto-cjk`, `fonts-noto-color-emoji`; `libavahi-compat-libdnssd1` and `libnss-mdns` for `NMOS_DNS_SD=true` (nmos-cpp resolves the `.local` names of DNS-SD services; nothing needs Avahi when it is off).
 - uid 1000 (Ubuntu 24.04 already has user `ubuntu` with uid 1000; create one only if missing), `HOME=/tmp/home`, `USER 1000:1000`, `LD_PRELOAD` mallinfo shim, `ENTRYPOINT ["/usr/local/bin/mxl-browser-source"]`.
 - Labels: `org.opencontainers.image.source/.revision/.licenses=MIT`, `io.dmf.mxl.revision=218ddaa0a08c12ffe75fc475ae65aa3d9eef16d7` (the full commit, not a tag). The CEF version is in `/api/v1/info`, the `info` metric and the release notes.
-- Size: Strom's CEF image is about 820 MB compressed. Platform pulls go through Zot with a write-limited disk, so the image SHOULD stay lean (minimal CEF distribution, no GTK if spike S3 allows, no debug symbols); the README states the size of each release.
-- **Corporate proxy builds:** build args `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (BuildKit's predefined proxy args, not kept in the image) and `EXTRA_CA_CERT_B64` (a base64 PEM, default empty). Every stage that downloads (apt, npm, vcpkg, CMake fetches, the CEF download) installs that CA first (`update-ca-certificates`, `NODE_EXTRA_CA_CERTS`, `CURL_CA_BUNDLE`); the runtime stage does not keep it. In the lab, `~/mxl-lab/bin/lab-build` passes both.
+- Size: Strom's CEF image is about 820 MB compressed. Image pulls on a platform may go through a registry mirror with a write-limited disk, so the image SHOULD stay lean (minimal CEF distribution, no GTK if spike S3 allows, no debug symbols); the README states the size of each release.
+- **Corporate proxy builds:** build args `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (BuildKit's predefined proxy args, not kept in the image) and `EXTRA_CA_CERT_B64` (a base64 PEM, default empty). Every stage that downloads (apt, npm, vcpkg, CMake fetches, the CEF download) installs that CA first (`update-ca-certificates`, `NODE_EXTRA_CA_CERTS`, `CURL_CA_BUNDLE`); the runtime stage does not keep it.
 
 ### 15.2 Docker Compose (first-class)
 
@@ -822,7 +824,7 @@ What the platform chart needs (input for the chart type, §21):
 
 - `.github/workflows/ci.yaml` on pushes to `main` and on pull requests: `docker buildx build --check`; build with the pinned MXL (cached `/opt/mxl`, key on `MXL_REF`), nmos-cpp and **CEF (the distribution cached with `actions/cache`, key on the CEF version and its SHA-256)**; unit tests; the integration tests of §17 in software mode on a real tmpfs, 720p25 where the runner is too slow for 1080p50; the AMWA run on pull requests.
 - `.github/workflows/container.yaml`: buildx, GHCR, `docker/metadata-action` with `type=semver` (`X.Y.Z`, `X.Y`, `X`) on `vX.Y.Z` tags, `nightly-dev` on `main` (the "dev" tag for the newest build), `git-<sha7>` only from the push to `main`, `latest=false`; a release build fails if its tag exists. Tags are never moved. BuildKit cache `type=gha`.
-- A version tag `vX.Y.Z` on `main` becomes a GitHub release with notes (what changed, lab numbers, image digest).
+- A version tag `vX.Y.Z` on `main` becomes a GitHub release: the `release` job writes the notes from the CHANGELOG section of that version (`## X.Y.Z` or `## [X.Y.Z]`) with the image digest and attaches the two manifests of `deploy/`. Before the build it checks that the tag matches the version in `CMakeLists.txt`, that the section exists and that the manifests name the version. The codecs variant (`codecs-*` tags) has no GitHub release.
 - Package visibility is set to public once by hand (a workflow step that changed it failed with 404 in the color corrector).
 
 ## 16. Performance targets
@@ -867,7 +869,7 @@ Measured on the target GPUs (A4000, L4) and the lab A16, recorded in `docs/perfo
 Each rule is a requirement of this spec; the section in brackets is where it applies.
 
 **Build, proxy, packaging**
-1. Zscaler intercepts TLS: every build stage that downloads needs the CA; the proxy goes to the docker client (lab-build). (§15.1)
+1. A corporate proxy intercepts TLS: every build stage that downloads needs the CA; the proxy goes to the docker client (lab-build). (§15.1)
 2. Chromium ignores `SSL_CERT_FILE`; import the CA into the NSS database (Strom). (§14.5)
 3. Fetch pinned sources by the full 40-character SHA (FlowXer 7.14.24 failed with `MXL_REF=218ddaa`). (§3)
 4. Declare `ARG`s used in `FROM` before the first `FROM` (multiviewer). Lint with `docker buildx build --check`. (§15.1, §15.4)
@@ -958,14 +960,12 @@ Open:
 14. MXL pin: `218ddaa` (most siblings) vs the `v1.1.0` tag (decklink, ST 2110 gateway, Strom); the platform warns on a mismatch.
 15. Whether the platform's designer wants a "browser source" form with preset URLs per production.
 
-## 21. What the platform repo needs later (not changed here)
+## 21. What a platform needs to run it (not changed here)
 
-- Catalog entry `browser-source` in `inventories/shared/group_vars/all/apps.yml`: `app: mxl-browser-source`, `layers: [production]`, `network: pod`, `web_port: 8160`, `websocket: true`, ports `{web: 8160, nmos: 3312, nmos_ws: 3313}`, `gpu: optional` with `gpu_memory_mb`, `config_dir: /config`, `export`, `default_values`, `values_schema`, `nmos_ports` (senders per key mode), `default_resources`, `default_flows`.
-- Chart type `mxl-common.type.browser-source` in `charts/mxl-common/templates/_types_production.tpl` with the items of §15.3.
-- `productions/schema.json` type enum, the render sample production, `docs/productions.md`, `SPECIFICATION.md` §12.2 (ports, already reserved as "planned"), §12.3 apps table, §12.6 L3 list.
-- `versions.yml` `media_function_images.mxl-browser-source` (`TODO_` until the first release), `mxl_revision`.
-- `dashboards/mxl-browser-source.json` and its row in `dashboards/README.md`.
-- A decision entry `D-0xx` in `IMPLEMENTATION_PLAN.md`; answers to §20 items 7–9 and 15.
+- A catalogue entry with the ports (`8160`, `3312`, `3313`), an optional GPU with its memory, the config directory `/config`, the configuration export, a values schema, the senders per key mode, and default resources.
+- A chart or template with the items of §15.3.
+- The image version, the MXL commit, and the Grafana dashboard of this repository.
+- Answers to §20 items 7–9 and 15.
 - ResourceQuota including the `/dev/shm` memory; tmpfs budget with v210a; a pre-pull of the large image to the media nodes before a show.
 
 ## 22. v1 acceptance criteria

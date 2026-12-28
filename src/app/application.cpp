@@ -25,6 +25,7 @@
 #include "util/json.hpp"
 #include "util/logging.hpp"
 #include "util/net.hpp"
+#include "util/taiclock.hpp"
 #include "util/uuid.hpp"
 #include "webui_ograf_layer.hpp"
 #include "webui_ograf_renderer.hpp"
@@ -221,7 +222,7 @@ namespace mbs::app
         {
             _outputs.reset();
             _domain.reset();
-            mxlio::removeDomain(_cfg.mxlScanPath, _domainDir); // logs domain_removed
+            mxlio::removeDomain(_cfg.mxlScanPath, _domainDir, ownDomainId()); // logs domain_removed
         }
         log::info("stopped", {{"exit_code", 143}});
         return 143;
@@ -306,7 +307,10 @@ namespace mbs::app
         try
         {
             _domain = std::make_unique<mxlio::Domain>(_domainDir);
-            _domain->garbageCollect();
+            if (!setup.mismatch)
+            {
+                _domain->garbageCollect(); // only in the own domain
+            }
             auto const label = _cfg.label;
             mxlio::VideoFlowParams video;
             video.id = uuid(_ids.videoFlow);
@@ -351,6 +355,11 @@ namespace mbs::app
             throw StartupError(75, std::string("MXL writers: ") + ex.what());
         }
 
+        if (!util::timingTrusted())
+        {
+            log::error("timing_untrusted", {{"tai_utc_offset", util::hostTaiOffset()}, {"expected", util::kTaiMinusUtc},
+                                               {"details", "the host clock has a wrong TAI offset: the grain indexes do not fit other hosts"}});
+        }
         _clock = std::make_unique<MxlClock>(_cfg.format.rateNum, _cfg.format.rateDen);
         engine::EngineSettings es;
         es.width = _cfg.format.width;
@@ -546,6 +555,10 @@ namespace mbs::app
         rs.serviceWorkers = _cfg.serviceWorkers;
         rs.extraFlags = _cfg.chromiumFlagsAppend;
         rs.templatesDir = _cfg.templatesDir;
+        rs.onGpuProcessRestart = [this] {
+            log::warn("gpu_process_restarted", {});
+            _metrics.inc("gpu_process_crashes_total");
+        };
         rs.ografPackagesDir = _ografLibrary->packagesDir();
         rs.ografPages = {{"/renderer/index.html", std::string(webui::OgrafRendererHtml())}, {"/renderer/layer.html", std::string(webui::OgrafLayerHtml())}};
         std::string switches;
@@ -1647,6 +1660,10 @@ namespace mbs::app
             {
                 int const status = util::httpGet(query, _cfg.nmosQueryPort, "/x-nmos/query/v1.3/nodes/" + _ids.node, 2000);
                 bool const registered = status == 200;
+                if (registered)
+                {
+                    _registeredOnce.store(true);
+                }
                 if (registered != _registered.exchange(registered))
                 {
                     log::info("nmos_query_visible", {{"visible", registered}});
@@ -1681,7 +1698,7 @@ namespace mbs::app
         {
             return fail("MXL writers not open");
         }
-        if (!_cfg.nmosRegistryAddress.empty() && !_registered.load())
+        if (!_cfg.nmosRegistryAddress.empty() && !_registeredOnce.load())
         {
             return fail("node not on the NMOS Query API");
         }

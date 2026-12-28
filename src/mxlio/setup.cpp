@@ -35,8 +35,7 @@ namespace mbs::mxlio
             auto const tmp = path.string() + ".tmp";
             {
                 std::ofstream out(tmp, std::ios::trunc);
-                out << text;
-                if (!out)
+                if (!(out << text) || !out.flush())
                 {
                     throw std::runtime_error("cannot write " + tmp);
                 }
@@ -114,6 +113,27 @@ namespace mbs::mxlio
 
     namespace
     {
+        // The id in domain_def.json, empty without one.
+        std::string domainIdOf(std::filesystem::path const& dir)
+        {
+            picojson::value v;
+            auto const err = util::parseJson(v, readFile(dir / "domain_def.json"));
+            return err.empty() && v.is<picojson::object>() && v.get("id").is<std::string>() ? v.get("id").get<std::string>() : std::string{};
+        }
+
+        bool holdsOtherDomain(std::filesystem::path const& dir)
+        {
+            std::error_code ec;
+            for (auto it = std::filesystem::recursive_directory_iterator(dir, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
+            {
+                if (it.depth() > 0 && it->path().filename() == "domain_def.json")
+                {
+                    return true;
+                }
+            }
+            return bool(ec); // not readable: not known to be ours alone
+        }
+
         // A process has a flow of this domain open for writing: MXL writers hold a shared lock on
         // the flow's data file, readers none (mxlGarbageCollectFlows tests the same way).
         bool hasActiveWriter(std::filesystem::path const& dir)
@@ -137,13 +157,18 @@ namespace mbs::mxlio
         }
     }
 
-    bool removeDomain(std::string const& root, std::string const& dir)
+    bool removeDomain(std::string const& root, std::string const& dir, std::string const& ownId)
     {
         namespace fs = std::filesystem;
         std::error_code ec;
         auto const r = fs::weakly_canonical(root, ec);
         auto const d = fs::weakly_canonical(dir, ec);
-        if (d.empty() || d == r || d == d.root_path() || fs::exists(d / "x-mxl-fabrics-agent.mirror"))
+        if (!fs::exists(d, ec))
+        {
+            return false; // already gone
+        }
+        // The id is read again: the directory may have been replaced while the function ran.
+        if (d.empty() || d == r || d == d.root_path() || fs::exists(d / "x-mxl-fabrics-agent.mirror") || domainIdOf(d) != ownId || holdsOtherDomain(d))
         {
             log::error("domain_cleanup_refused", {{"path", dir}});
             return false;

@@ -117,6 +117,7 @@ namespace mbs::util
     {
         std::lock_guard lock{_mutex};
         std::ostringstream out;
+        out.precision(15); // the default of 6 digits rounds counters above one million
         for (auto const& [name, series] : _series)
         {
             auto const full = _prefix + name;

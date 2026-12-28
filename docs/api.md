@@ -7,7 +7,7 @@ Everything is on `WEB_PORT` (default 8160). JSON bodies are UTF-8. Errors are `{
 | Method | Path | Response |
 | --- | --- | --- |
 | GET | `/livez` | `200 {"live":true}` |
-| GET | `/readyz` | `200 {"ready":true}` or `503 {"ready":false,"reason":"…"}` |
+| GET | `/readyz` | `200 {"ready":true,"nmos_registered":true,"timing_trusted":true}` or `503 {"ready":false,"reason":"…",…}`. With a registry configured it waits until the node was registered once; later only `nmos_registered` shows a lost registry. `timing_trusted` is `false` when the TAI offset of the host clock is wrong |
 | GET | `/statusz` | plain text summary |
 | GET | `/metrics` | Prometheus text, prefix `mxl_browser_source_` |
 

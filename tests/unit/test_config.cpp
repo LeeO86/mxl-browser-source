@@ -72,6 +72,8 @@ TEST_CASE("unknown variables are ignored, invalid values name their key (exit 78
     CHECK(errorKey({{"WEB_PORT", "eighty"}}) == "WEB_PORT");
     CHECK(errorKey({{"BROWSER_FORMAT", "999p"}}) == "BROWSER_FORMAT");
     CHECK(errorKey({{"BROWSER_KEY_MODE", "luma"}}) == "BROWSER_KEY_MODE");
+    // `none` is a second name for `off` (YAML reads a bare `off` as false); ids use the text `off`.
+    CHECK(toString(load({{"BROWSER_KEY_MODE", "none"}}, {}, "host").config.keyMode) == "off");
     CHECK(errorKey({{"NMOS_TAGS", "{not json"}}) == "NMOS_TAGS");
 }
 

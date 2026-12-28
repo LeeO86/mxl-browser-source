@@ -1,12 +1,12 @@
 # mxl-browser-source
 
-Renders a web page offscreen with the Chromium Embedded Framework (CEF) and writes it as MXL flows: video (v210, optionally with a key as v210a or a separate key flow) and audio (float32, 48 kHz). One BeginFrame per MXL grain index keeps the page frame-locked to house time (TAI). Senders register with NMOS (IS-04/IS-05, BCP-007-03) and are routed like every other media function of the MXL PoC platform. An operator sees a preview and can interact with the page from the web UI, like the "Interact" window of the OBS Browser Source; HTML graphics templates are driven CasparCG-style (`play`, `stop`, `next`, `update`), and EBU OGraf v1 graphics play on up to 8 layers with a graphics library, a controller tab, an `ograf` widget and the OGraf Server API.
+Renders a web page offscreen with the Chromium Embedded Framework (CEF) and writes it as MXL flows: video (v210, optionally with a key as v210a or a separate key flow) and audio (float32, 48 kHz). One BeginFrame per MXL grain index keeps the page frame-locked to house time (TAI). Senders register with NMOS (IS-04/IS-05, BCP-007-03) and are routed like every other media function of an MXL platform. An operator sees a preview and can interact with the page from the web UI, like the "Interact" window of the OBS Browser Source; HTML graphics templates are driven CasparCG-style (`play`, `stop`, `next`, `update`), and EBU OGraf v1 graphics play on up to 8 layers with a graphics library, a controller tab, an `ograf` widget and the OGraf Server API.
 
 Part of [mxl-stack](https://github.com/LeeO86/mxl-stack), a collection of open-source MXL media functions with Docker Compose and Kubernetes examples.
 
 ![mxl-browser-source: a lower third rendered over a transparent background](docs/images/web-ui.png)
 
-**Status: 1.4.0.** [`SPEC.md`](SPEC.md) is the contract, [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) records pins, spike results and deviations, [`docs/api.md`](docs/api.md) is the wire format of the HTTP and WebSocket API.
+**Status: 1.4.0.** [`SPEC.md`](SPEC.md) is the contract, [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) records pins, spike results and deviations, [`docs/api.md`](docs/api.md) is the wire format of the HTTP and WebSocket API, [`docs/contract-conformance.md`](docs/contract-conformance.md) lists what is met of the media function contract.
 
 ## Run it
 
@@ -32,12 +32,12 @@ The most used settings (all of them, with defaults and "restart required" marker
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `BROWSER_FORMAT` | `1080p50` | `720p50`, `1080p25`, `1080p29.97`, `1080p50`, `1080p59.94` |
-| `BROWSER_KEY_MODE` | `off` | `off`, `v210a` (alpha plane after the fill), `fill_key` (a second v210 flow with the key as luma) |
+| `BROWSER_KEY_MODE` | `off` | `off` (or `none`), `v210a` (alpha plane after the fill), `fill_key` (a second v210 flow with the key as luma) |
 | `BROWSER_AUDIO_CHANNELS` | `2` | `0` (no audio flow), `2`, `8`, `16` |
 | `BROWSER_RENDER` | `auto` | `auto`, `gpu` (ANGLE on the NVIDIA EGL device), `software` |
 | `BROWSER_ON_PAGE_ERROR` | `hold` | output while a page loads, failed or crashed: `hold`, `transparent`, `black`, `slate` |
 | `BROWSER_LABEL` | `Browser` | sender labels `<label> Video`, `<label> Key`, `<label> Audio` |
-| `NMOS_REGISTRY_ADDRESS` / `_PORT` | – / 3210 | static registry; `/readyz` waits until the Query API lists the node |
+| `NMOS_REGISTRY_ADDRESS` / `_PORT` | – / 3210 | static registry; `/readyz` waits until the Query API lists the node once; a registry lost later only shows in `nmos_registered` |
 | `MXL_OUTPUT_DOMAIN_DIR` | `<root>/browser-source-<seed>` | the own domain (created once, never rewritten) |
 | `BROWSER_API_TOKEN` | – | optional bearer token for `/api/v1/…` and `/devtools/…` |
 | `WIDGET_FRAME_ANCESTORS` | `'self'` | CSP `frame-ancestors` of the `/widget` pages; `/widgets` answers these origins with CORS. `;`, `,` or control characters exit 78 |
@@ -49,7 +49,7 @@ The most used settings (all of them, with defaults and "restart required" marker
 | `BROWSER_FRAME_PIPELINE` | `1` | a paint that misses its tick is shown at the next one instead of held (one period more latency); `0` as in 1.2.0 |
 | `BROWSER_FRAME_CLOCK` | `internal` | `internal`: Chromium paces the page with its own frame clock at the house rate, phase-locked to TAI (smooth `<video>`, SPEC §2.4); 25 and 50 Hz formats, 59.94 and 29.97 fall back to `external`. `external`: one BeginFrame per grain, as in 1.2.0 |
 | `BROWSER_FRAME_CLOCK_PHASE_MS` | `0` | internal frame clock: its BeginFrames this many ms after each grain start |
-| `BROWSER_REALTIME` | `true` | tick and converter threads `SCHED_FIFO` when the container allows it: give it `--ulimit rtprio=10` (Compose `ulimits: {rtprio: 10}`); `--cap-add SYS_NICE` alone does not help a non-root process (SPEC §2.2) |
+| `BROWSER_REALTIME` | `true` | tick and converter threads `SCHED_FIFO` when the container allows it: give it `--ulimit rtprio=10` (Compose `ulimits: {rtprio: 10}`); `--cap-add SYS_NICE` alone does not help a non-root process (SPEC §2.2). Without the limit the function runs at normal priority, logs `tick_priority_normal` and shows `realtime_active` 0 |
 | `BROWSER_CONVERT_THREADS` | `4` | threads that convert one frame (1–16) |
 | `BROWSER_PREVIEW_QUALITY` | `75` | JPEG quality of the previews (10–100); lower makes each picture smaller, so a slow link carries more of them |
 | `BROWSER_AUDIO_BUFFER_MAX_MS` | `300` | adaptive audio buffer: when Chromium delivers audio late, the 60 ms target (`BROWSER_AUDIO_BUFFER_MS`) rises by the silence played, up to this, and the video delay follows; it falls back at 1 ms/s after 10 s without an underrun. At or below `BROWSER_AUDIO_BUFFER_MS` the target is fixed (SPEC §6) |
@@ -67,7 +67,7 @@ On a slow link the preview stays current instead of falling behind: the server a
 
 Operator screens can frame the interaction window as a widget: `GET /widgets` lists it (`interaction`, no parameters, `min_size` 640×400) and `GET /widget/interaction[?theme=dark|light|transparent]` is the page. It talks only to this instance's own origin (REST and both WebSockets on `WEB_PORT`), asks for `BROWSER_API_TOKEN` when one is set, and posts `widget-ready` and `widget-size` to its parent. Only the pages that `WIDGET_FRAME_ANCESTORS` names may frame it; on the platform set it to `'self' https://designer.<fqdn>`.
 
-**Sign-in pages (Zscaler, Microsoft Entra ID).** Windowless CEF cannot show Chromium's WebAuthn dialog (passkeys, security keys, the QR code for a phone), so a page that asks for a passkey would hang. WebAuthn is therefore hidden from pages (`BROWSER_WEBAUTHN=false`), and Entra offers Authenticator push, a code or a password instead. Sign in once in the interaction window; with `BROWSER_PROFILE=persistent` the session survives restarts until the identity provider ends it. A tenant that allows passkeys only cannot sign in here: ask for another method, or for the graphics hosts to bypass the proxy sign-in.
+**Sign-in pages (Microsoft Entra ID and others, also behind a corporate proxy).** Windowless CEF cannot show Chromium's WebAuthn dialog (passkeys, security keys, the QR code for a phone), so a page that asks for a passkey would hang. WebAuthn is therefore hidden from pages (`BROWSER_WEBAUTHN=false`), and Entra offers Authenticator push, a code or a password instead. Sign in once in the interaction window; with `BROWSER_PROFILE=persistent` the session survives restarts until the identity provider ends it. A tenant that allows passkeys only cannot sign in here: ask for another method, or for the graphics hosts to bypass the proxy sign-in.
 
 Exit codes: 0 `--help`/`--version`, 75 a port, the state directory, CEF or MXL cannot start, 78 invalid configuration or the own domain not on a tmpfs, 143 SIGTERM/SIGINT (also when the shutdown budget ran out).
 

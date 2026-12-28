@@ -75,6 +75,12 @@ TEST_CASE("widgets: the page carries CSP frame-ancestors and no X-Frame-Options"
     CHECK(header(page, "X-Frame-Options") == "(none)");
     CHECK(get("/widget/interaction").status == 200);
     CHECK(get("/widget/ograf", "layers=1,2").status == 200);
+    CHECK(get("/widget/ograf", "layers=1%2C8").status == 200);
+    CHECK(get("/widget/ograf", "layers=").status == 200);
+    for (auto const* bad : {"layers=0", "layers=9", "layers=12", "layers=1,", "layers=,1", "layers=x"})
+    {
+        CHECK_MESSAGE(get("/widget/ograf", bad).status == 400, bad);
+    }
     CHECK(get("/widget/interaction", "theme=light&source=any").status == 200); // other parameters are ignored
     CHECK(get("/widget/interaction", "theme=pink").status == 400);
     CHECK(get("/widget/interaction", "", "", "POST").status == 405);

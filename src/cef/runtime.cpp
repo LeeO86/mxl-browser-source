@@ -334,6 +334,11 @@ namespace mbs::cef
                 {
                     commandLine->AppendSwitch(kNoServiceWorkers);
                 }
+                // CEF does not report the end of the GPU process; every start after the first one follows it.
+                if (commandLine->GetSwitchValue("type") == "gpu-process" && _gpuProcessStarted.exchange(true) && gSettings.onGpuProcessRestart)
+                {
+                    gSettings.onGpuProcessRestart();
+                }
             }
 
             void OnContextInitialized() override
@@ -383,6 +388,7 @@ namespace mbs::cef
         private:
             CefRefPtr<CefMessageRouterRendererSide> _router;
             bool _hideServiceWorkers = false;
+            std::atomic<bool> _gpuProcessStarted{false};
             IMPLEMENT_REFCOUNTING(App);
         };
 
@@ -492,7 +498,7 @@ namespace mbs::cef
         return out;
     }
 
-    int executeSubprocess(int argc, char** argv)
+    __attribute__((no_stack_protector)) int executeSubprocess(int argc, char** argv)
     {
         CefMainArgs args(argc, argv);
         return CefExecuteProcess(args, app(), nullptr);

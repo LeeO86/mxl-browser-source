@@ -20,14 +20,30 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
 
-      # A release never moves a tag that exists already (SPEC §15.4).
-      - name: Refuse an existing release tag
+      # The tag must match the version the binary reports (project VERSION in CMakeLists.txt), the
+      # CHANGELOG must have its section and the example manifests must name it. A release never
+      # moves a tag that exists already (SPEC §15.4).
+      - name: Check the release
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           version="${GITHUB_REF_NAME#v}"
+          cmake="$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)"
+          if [ "$version" != "$cmake" ]; then
+            echo "::error::tag v$version does not match the CMake version $cmake"
+            exit 1
+          fi
+          if ! awk -v v="$version" '$1 == "##" && ($2 == v || $2 == "[" v "]") { found = 1 } END { exit !found }' CHANGELOG.md; then
+            echo "::error file=CHANGELOG.md::no section '## $version'"
+            exit 1
+          fi
+          for file in deploy/mxl-browser-source.yaml deploy/mxl-browser-source-gpu.yaml; do
+            grep -qF "/mxl-browser-source:${version}" "$file" || { echo "::error file=$file::the image is not version $version"; exit 1; }
+          done
           if docker manifest inspect "${REGISTRY}/${IMAGE_NAME,,}:${version}" >/dev/null 2>&1; then
             echo "image tag ${version} exists; tags are never moved" >&2
             exit 1
@@ -61,7 +77,8 @@ jobs:
             org.opencontainers.image.licenses=MIT
             io.dmf.mxl.revision=218ddaa0a08c12ffe75fc475ae65aa3d9eef16d7
 
-      - uses: docker/build-push-action@v6
+      - id: build
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/Dockerfile
@@ -70,3 +87,44 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # The GitHub release: the CHANGELOG section, the image with its digest, the example manifests.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-and-push
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Release notes from CHANGELOG.md
+        env:
+          DIGEST: ${{ needs.build-and-push.outputs.digest }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          image="${REGISTRY}/${IMAGE_NAME,,}"
+          awk -v v="$version" '
+            $1 == "##" { on = ($2 == v || $2 == "[" v "]"); next }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          mxl="$(sed -n 's/^ARG MXL_REF=//p' docker/Dockerfile | head -1)"
+          {
+            echo
+            echo "## Image"
+            echo
+            echo '```'
+            echo "${image}:${version}"
+            echo "${image}@${DIGEST}"
+            echo '```'
+            echo
+            echo "Commit ${GITHUB_SHA}, MXL commit ${mxl}."
+          } >> notes.md
+          echo "${image}@${DIGEST}" > image-digest.txt
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "mxl-browser-source ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag \
+            image-digest.txt deploy/mxl-browser-source.yaml deploy/mxl-browser-source-gpu.yaml

@@ -57,7 +57,7 @@ namespace mbs::config
                 {"BROWSER_CONFIG_FILE", "", true, false, "Config document (default: <state>/config.json)"},
                 {"BROWSER_LABEL", "Browser", true, false, "Sender label prefix and group hint"},
                 {"BROWSER_FORMAT", "1080p50", true, false, "720p50, 1080p25, 1080p29.97, 1080p50, 1080p59.94"},
-                {"BROWSER_KEY_MODE", "off", true, false, "off, v210a, fill_key"},
+                {"BROWSER_KEY_MODE", "off", true, false, "off (or none), v210a, fill_key"},
                 {"BROWSER_FILL", "straight", true, false, "straight or premultiplied fill when keyed"},
                 {"BROWSER_AUDIO_CHANNELS", "2", true, false, "0, 2, 8 or 16"},
                 {"BROWSER_AUDIO_BUFFER_MS", "60", true, false, "Audio FIFO target"},
@@ -431,7 +431,7 @@ namespace mbs::config
         }
         c.format = parseFormat(get("BROWSER_FORMAT"));
         c.keyMode = parseEnum<KeyMode>("BROWSER_KEY_MODE", get("BROWSER_KEY_MODE"),
-            {{"off", KeyMode::Off}, {"v210a", KeyMode::V210a}, {"fill_key", KeyMode::FillKey}});
+            {{"off", KeyMode::Off}, {"none", KeyMode::Off}, {"v210a", KeyMode::V210a}, {"fill_key", KeyMode::FillKey}});
         c.fill = parseEnum<Fill>("BROWSER_FILL", get("BROWSER_FILL"), {{"straight", Fill::Straight}, {"premultiplied", Fill::Premultiplied}});
         c.audioChannels = parseInt("BROWSER_AUDIO_CHANNELS", get("BROWSER_AUDIO_CHANNELS"), 0, 16);
         if (c.audioChannels != 0 && c.audioChannels != 2 && c.audioChannels != 8 && c.audioChannels != 16)

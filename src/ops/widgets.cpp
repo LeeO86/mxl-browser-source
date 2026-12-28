@@ -47,6 +47,22 @@ namespace mbs::ops
         }
     }
 
+    namespace
+    {
+        // Empty (all layers), or numbers from 1 to 8 with commas between them.
+        bool validLayers(std::string const& text)
+        {
+            for (std::size_t i = 0; i < text.size(); ++i)
+            {
+                if (i % 2 == 0 ? text[i] < '1' || text[i] > '8' : text[i] != ',')
+                {
+                    return false;
+                }
+            }
+            return text.empty() || text.size() % 2 == 1;
+        }
+    }
+
     bool isWidgetPath(std::string_view path)
     {
         return path == "/widgets" || path.starts_with("/widget/");
@@ -84,6 +100,11 @@ namespace mbs::ops
         if (!theme.empty() && theme != "dark" && theme != "light" && theme != "transparent")
         {
             error(res, 400, "theme must be dark, light or transparent");
+            return;
+        }
+        if (req.path == "/widget/ograf" && !validLayers(queryValue(req.query, "layers")))
+        {
+            error(res, 400, "layers must be a comma list of 1-8");
             return;
         }
         // The page picks the widget from its URL. Only these routes may be framed.
