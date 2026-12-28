@@ -115,7 +115,7 @@ namespace mbs::mxlio
         std::string domainIdOf(std::filesystem::path const& dir)
         {
             picojson::value v;
-            auto const err = picojson::parse(v, readFile(dir / "domain_def.json"));
+            auto const err = util::parseJson(v, readFile(dir / "domain_def.json"));
             return err.empty() && v.is<picojson::object>() && v.get("id").is<std::string>() ? v.get("id").get<std::string>() : std::string{};
         }
 
