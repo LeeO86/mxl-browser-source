@@ -28,7 +28,7 @@ def docker(*args):
 
 def start(name, web, nmos):
     docker("run", "-d", "--name", f"{PREFIX}-{name}", "--network", "host", "--shm-size", "1g", "-v", f"{ROOT}:/Volumes/mxl",
-           "-e", "BROWSER_RENDER=software", "-e", f"WEB_PORT={web}", "-e", f"NMOS_PORT={nmos}", "-e", "NMOS_HOST_ADDRESS=127.0.0.1",
+           "-e", "BROWSER_RENDER=software", "-e", f"WEB_PORT={web}", "-e", f"NMOS_PORT={nmos}", "-e", "NMOS_HOST_ADDRESS=192.0.2.1",
            "-e", "NMOS_DNS_SD=false", "-e", "NMOS_SEED=overlap", "-e", f"BROWSER_DEVTOOLS_PORT={web + 5}", "-e", "LOG_FORMAT=text",
            "-e", "MXL_CLEANUP_ON_EXIT=true", "-e", "MXL_OUTPUT_DOMAIN_DIR=/Volumes/mxl/overlap", IMAGE)
 
