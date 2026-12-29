@@ -17,7 +17,20 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  # First of all: codecs-X.Y.Z would take the image tag of the release X.Y.Z.
+  check:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: The tag must be codecs-X.Y.Z.N
+        run: |
+          if ! [[ "$GITHUB_REF_NAME" =~ ^codecs-[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$GITHUB_REF_NAME is not codecs-X.Y.Z.N; X.Y.Z-codecs is only made by the version tag vX.Y.Z"
+            exit 1
+          fi
+
   tests:
+    needs: check
     uses: ./.github/workflows/ci.yaml
     permissions:
       contents: read
@@ -43,10 +56,6 @@ jobs:
         name: Read the CEF build and refuse an existing tag
         run: |
           tag="${GITHUB_REF_NAME#codecs-}-codecs"
-          if ! [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?-codecs$ ]]; then
-            echo "::error::$GITHUB_REF_NAME is not codecs-X.Y.Z or codecs-X.Y.Z.N"
-            exit 1
-          fi
           . docker/cef-codecs/cef.env
           image="${REGISTRY}/${IMAGE_NAME,,}"
           docker/tag-free.sh "${image}:${tag}"

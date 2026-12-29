@@ -77,7 +77,9 @@ namespace mbs::ograf
 
     private:
         bool saveLocked() const;
-        void collectLocked(InUse const& inUse);
+        /// Saves the index without the unused entries, then deletes their packages. False when the write
+        /// failed: then every package stays.
+        bool collectLocked(InUse const& inUse);
 
         std::string _dir;
         RenderInfo _render;

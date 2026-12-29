@@ -57,7 +57,8 @@ Every version tag `vX.Y.Z` builds this image too (`.github/workflows/container.y
 `docker/Dockerfile` with `CEF_URL` and `CEF_SHA1` set to that file. The release names
 both images with their digests. For a repeat without a new release, for example with
 a new CEF build, tag the commit `codecs-X.Y.Z.N`
-(`.github/workflows/container-codecs.yaml`); it makes `X.Y.Z.N-codecs`. An image tag
+(`.github/workflows/container-codecs.yaml`); it makes `X.Y.Z.N-codecs`. A tag
+`codecs-X.Y.Z` without N is refused: that image belongs to the release. An image tag
 that exists is never replaced. When `CEF_VERSION` in `docker/Dockerfile` changes, make
 the CEF build with codecs first and update `cef.env`: the release checks that both are
 the same version.

@@ -1000,7 +1000,7 @@ namespace mbs::app
                     error(res, 404, "no such preset");
                     return;
                 }
-                saved ? reply(res, 204, "") : notSaved(res);
+                saved ? reply(res, 204, "") : error(res, 507, "deleted until the restart, but not saved: the state volume is full or cannot be written");
                 return;
             }
             if (method == "POST" && apply)

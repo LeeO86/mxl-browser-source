@@ -244,8 +244,26 @@ TEST_CASE("ograf: the library takes a ZIP as a whole, replaces by id, keeps a pa
     auto const full = [&] { fs::create_symlink("/dev/full", t.path / "lib" / "index.json.tmp"); };
     full();
     CHECK(lib.addZip(makeZip(t.path, {{"three.ograf.json", manifest("three")}, {"graphic.mjs", kRuntime}}), {}).status == 507);
+
+    // A replacement that was not saved keeps the old package: a restart has the old version.
+    auto const saved1 = lib.find("one")->package;
+    full();
+    CHECK(lib.addZip(makeZip(t.path, {{"one.ograf.json", manifest("one")}, {"graphic.mjs", kRuntime}}), {}).status == 507);
+    CHECK(lib.find("one")->package != saved1);
+    Library restarted((t.path / "lib").string(), RenderInfo{}, ZipLimits{});
+    restarted.load();
+    REQUIRE(restarted.find("one"));
+    CHECK(restarted.find("one")->package == saved1);
+
+    // A removal on a full volume frees the room for the index itself and is saved then.
     full();
     CHECK(lib.remove("three", {}, saved));
+    CHECK(saved);
+    CHECK_FALSE(fs::exists(fs::path(lib.packagesDir()) / saved1)); // saved now, so the old package goes
+
+    // Never writable (a folder with a file in the place of the temporary file).
+    fs::create_directories(t.path / "lib" / "index.json.tmp" / "x");
+    CHECK(lib.remove("one", {}, saved));
     CHECK_FALSE(saved);
 }
 

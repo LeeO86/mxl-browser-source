@@ -78,7 +78,7 @@ namespace mbs::config
     private:
         std::optional<std::string> replaceLocked(picojson::value const& doc);
         [[nodiscard]] picojson::value toJsonLocked(std::vector<std::string> const& omit) const;
-        bool saveLocked() const;
+        bool saveLocked(bool active = true) const; // `active`: the change works until the restart when the write fails
 
         mutable std::mutex _mu;
         std::string _path;

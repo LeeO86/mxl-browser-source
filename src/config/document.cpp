@@ -190,7 +190,7 @@ namespace mbs::config
             return e;
         }
         _senders = std::get<3>(before); // only IS-05 switches a sender
-        saved = saveLocked();
+        saved = saveLocked(false);
         if (!saved)
         {
             std::tie(_settings, _source, _presets, _senders) = before;
@@ -323,7 +323,7 @@ namespace mbs::config
     {
         std::lock_guard lock{_mu};
         _settings.swap(settings);
-        if (!saveLocked())
+        if (!saveLocked(false))
         {
             _settings.swap(settings);
             return false;
@@ -413,7 +413,7 @@ namespace mbs::config
         return picojson::value(o);
     }
 
-    bool Document::saveLocked() const
+    bool Document::saveLocked(bool active) const
     {
         std::error_code ec;
         auto const dir = std::filesystem::path(_path).parent_path();
@@ -424,7 +424,7 @@ namespace mbs::config
         bool const saved = ograf::writeFileAtomic(_path, toJsonLocked({}).serialize(true));
         if (!saved)
         {
-            log::error("config_save_failed", {{"path", _path}, {"details", "the old file is kept"}});
+            log::error("config_save_failed", {{"path", _path}, {"details", active ? "the change works until the restart; the old file is kept" : "nothing changed; the old file is kept"}});
         }
         return saved;
     }
