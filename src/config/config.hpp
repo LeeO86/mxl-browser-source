@@ -180,6 +180,11 @@ namespace mbs::config
     Loaded load(std::map<std::string, std::string> const& env, std::map<std::string, std::string> const& file,
         std::string const& hostname);
 
+    /// The value the environment gives a setting, empty when it is not set or empty. STATE_DIR and
+    /// API_TOKEN are second names of BROWSER_STATE_DIR and BROWSER_API_TOKEN; ConfigError when both
+    /// are set and differ.
+    std::string environmentValue(std::map<std::string, std::string> const& env, std::string const& key);
+
     /// The process environment as a map.
     std::map<std::string, std::string> processEnvironment();
 }

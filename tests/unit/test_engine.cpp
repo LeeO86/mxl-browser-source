@@ -961,3 +961,23 @@ TEST_CASE("when the stream stops, a raised audio target and the video delay go b
     CHECK(engine.stats().audio.targetSeconds == doctest::Approx(0.06));
     CHECK(engine.stats().audioFifoOverflows == 0);
 }
+
+TEST_CASE("a media thread that stands still is named, before the start and after the stop none is")
+{
+    ManualClock clock(1000 * kPeriod); // the tick thread sleeps until the test moves the time
+    Recorder outputs;
+    util::Metrics metrics("test_");
+    Engine engine(small(), clock, outputs, metrics);
+    auto const limit = std::chrono::milliseconds(50);
+    CHECK(engine.stalledThread(limit).empty());
+    engine.start();
+    CHECK(engine.stalledThread(std::chrono::seconds(10)).empty());
+    std::this_thread::sleep_for(3 * limit); // no paint either: a waiting converter is fine
+    CHECK(engine.stalledThread(limit) == "tick");
+    clock.tick(1001);
+    CHECK(engine.stalledThread(std::chrono::seconds(10)).empty());
+    clock.release();
+    engine.stop();
+    std::this_thread::sleep_for(3 * limit);
+    CHECK(engine.stalledThread(limit).empty());
+}

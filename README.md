@@ -38,8 +38,9 @@ The most used settings (all of them, with defaults and "restart required" marker
 | `BROWSER_ON_PAGE_ERROR` | `hold` | output while a page loads, failed or crashed: `hold`, `transparent`, `black`, `slate` |
 | `BROWSER_LABEL` | `Browser` | sender labels `<label> Video`, `<label> Key`, `<label> Audio` |
 | `NMOS_REGISTRY_ADDRESS` / `_PORT` | – / 3210 | static registry; `/readyz` waits until the Query API lists the node once; a registry lost later only shows in `nmos_registered` |
-| `MXL_OUTPUT_DOMAIN_DIR` | `<root>/browser-source-<seed>` | the own domain (created once, never rewritten) |
-| `BROWSER_API_TOKEN` | – | optional bearer token for `/api/v1/…` and `/devtools/…` |
+| `MXL_OUTPUT_DOMAIN_DIR` | `<root>/browser-source-<seed>` | the own domain (created once, never rewritten). With `MXL_OUTPUT_DOMAIN_ID` set, a directory that has another id exits 78 |
+| `BROWSER_API_TOKEN` (or `API_TOKEN`) | – | optional bearer token for `/api/v1/…` and `/devtools/…` |
+| `BROWSER_STATE_DIR` (or `STATE_DIR`) | `/config` | the state volume. An empty value of any setting means not set; both names of a setting with different values exit 78 |
 | `WIDGET_FRAME_ANCESTORS` | `'self'` | CSP `frame-ancestors` of the `/widget` pages; `/widgets` answers these origins with CORS. `;`, `,` or control characters exit 78 |
 | `BROWSER_DEVTOOLS` | `false` | Chrome DevTools through `/devtools/` (never the internal port) |
 | `BROWSER_PROFILE` | `ephemeral` | `persistent` keeps cookies and logins in `/config/profile` across restarts |
@@ -69,7 +70,9 @@ Operator screens can frame the interaction window as a widget: `GET /widgets` li
 
 **Sign-in pages (Microsoft Entra ID and others, also behind a corporate proxy).** Windowless CEF cannot show Chromium's WebAuthn dialog (passkeys, security keys, the QR code for a phone), so a page that asks for a passkey would hang. WebAuthn is therefore hidden from pages (`BROWSER_WEBAUTHN=false`), and Entra offers Authenticator push, a code or a password instead. Sign in once in the interaction window; with `BROWSER_PROFILE=persistent` the session survives restarts until the identity provider ends it. A tenant that allows passkeys only cannot sign in here: ask for another method, or for the graphics hosts to bypass the proxy sign-in.
 
-Exit codes: 0 `--help`/`--version`, 75 a port, the state directory, CEF or MXL cannot start, 78 invalid configuration or the own domain not on a tmpfs, 143 SIGTERM/SIGINT (also when the shutdown budget ran out).
+IS-05 `master_enable: false` switches a sender off: its flow is removed from the MXL domain and the other flows go on. `true` creates it again with the same id. The Status tab and the metric `sender_enabled` show it, and it survives a restart.
+
+Exit codes: 0 `--help`/`--version`, 75 a port, the state directory, CEF or MXL cannot start, 78 invalid configuration, the own domain not on a tmpfs or the directory of another domain, 143 SIGTERM/SIGINT (also when the shutdown budget ran out).
 
 ### OGraf graphics
 
@@ -122,4 +125,4 @@ CMake ≥ 3.24 and Ninja. Without CEF and libmxl the core library and its unit t
 
 ## License
 
-MIT, see [`LICENSE`](LICENSE). The image contains CEF (BSD-3-Clause), Chromium and other components with their own licences: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), in the image under `/usr/share/doc/mxl-browser-source/` (CEF's `LICENSE.txt` and Chromium's `CREDITS.html` in `cef/`).
+MIT, see [`LICENSE`](LICENSE). The image contains CEF (BSD-3-Clause), Chromium and other components with their own licences: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The image build makes this list and the licence texts (`docker/third-party.sh`) and puts them under `/usr/share/doc/mxl-browser-source/`; when a component changes, copy the new list from the image into the repository.

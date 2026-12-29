@@ -41,8 +41,10 @@ namespace mbs::nmos
     class Node
     {
     public:
-        /// `onEnable(sender, enabled)`: IS-05 activated master_enable for "video", "key" or "audio".
-        Node(NodeSettings settings, std::function<void(std::string const&, bool)> onEnable);
+        /// `onEnable(sender, enabled, client)`: IS-05 activated master_enable for "video", "key" or
+        /// "audio"; `client` is the address the request came from.
+        using EnableFn = std::function<void(std::string const& sender, bool enabled, std::string const& client)>;
+        Node(NodeSettings settings, EnableFn onEnable);
         ~Node();
         Node(Node const&) = delete;
         Node& operator=(Node const&) = delete;

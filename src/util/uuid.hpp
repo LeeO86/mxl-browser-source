@@ -23,6 +23,9 @@ namespace mbs::util
     /// Parses a canonical UUID string; returns nullopt on malformed input.
     std::optional<Uuid> parseUuid(std::string_view s);
 
+    /// The same id: UUIDs are compared as such (capital letters do not matter), other text as it is.
+    bool sameId(std::string_view a, std::string_view b);
+
     /// Deterministic derivation of a replacement flow UUID after a format
     /// change (§3.8): SHA-1-free name-based mix of the configured UUID and a
     /// format signature (RFC 4122 version-4 layout, deterministic content).

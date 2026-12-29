@@ -365,7 +365,7 @@ namespace mbs::app
             std::string source = row.source;
             if (source != "env")
             {
-                if (auto const it = file.find(row.key); it != file.end())
+                if (auto const it = file.find(row.key); it != file.end() && !it->second.empty())
                 {
                     value = it->second;
                     source = "file";
@@ -549,7 +549,19 @@ namespace mbs::app
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
-            done->load() ? reply(res, 200, R"({"live":true})") : reply(res, 503, R"({"live":false,"reason":"CEF message loop does not answer"})");
+            if (!done->load())
+            {
+                reply(res, 503, R"({"live":false,"reason":"CEF message loop does not answer"})");
+                return;
+            }
+            // The own media threads; not the page, a registry or the time before the start and at the end.
+            auto const stalled = _engine->stalledThread();
+            if (!_stallLogged.exchange(!stalled.empty()) && !stalled.empty())
+            {
+                log::error("media_thread_stalled", {{"thread", stalled}, {"seconds", 10}});
+            }
+            stalled.empty() ? reply(res, 200, R"({"live":true})")
+                            : reply(res, 503, R"({"live":false,"reason":"the media thread has not moved for 10 s","thread":")" + stalled + "\"}");
             return;
         }
         if (path == "/readyz")
@@ -1124,7 +1136,7 @@ namespace mbs::app
                         error(res, 400, "unknown setting " + key);
                         return;
                     }
-                    if (env.count(key) != 0)
+                    if (!config::environmentValue(env, key).empty())
                     {
                         error(res, 409, key + " is set by the environment");
                         return;
@@ -1177,7 +1189,7 @@ namespace mbs::app
                 auto value = row.value;
                 if (row.source != "env")
                 {
-                    if (auto const it = file.find(row.key); it != file.end())
+                    if (auto const it = file.find(row.key); it != file.end() && !it->second.empty())
                     {
                         value = it->second;
                     }

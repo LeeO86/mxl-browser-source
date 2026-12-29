@@ -183,6 +183,50 @@ TEST_CASE("OGraf settings: network modes and CORS origins")
     CHECK_THROWS_AS(load({{"BROWSER_OGRAF_CORS_ORIGINS", "controller.example"}}), mbs::config::ConfigError);
 }
 
+TEST_CASE("STATE_DIR and API_TOKEN are second names, both set and different is refused")
+{
+    CHECK(load({{"STATE_DIR", "/state"}}, {}, "host").config.configFile == "/state/config.json");
+    CHECK(load({{"BROWSER_STATE_DIR", "/a"}, {"STATE_DIR", "/a"}}, {}, "host").config.stateDir == "/a");
+    CHECK(load({{"BROWSER_STATE_DIR", ""}, {"STATE_DIR", "/b"}}, {}, "host").config.stateDir == "/b");
+    CHECK(load({{"BROWSER_STATE_DIR", "/a"}, {"STATE_DIR", ""}}, {}, "host").config.stateDir == "/a");
+    CHECK_THROWS_AS(load({{"BROWSER_STATE_DIR", "/a"}, {"STATE_DIR", "/b"}}, {}, "host"), ConfigError);
+    CHECK(load({{"API_TOKEN", "one"}}, {{"BROWSER_API_TOKEN", "two"}}, "host").config.apiToken == "one"); // environment first
+    try
+    {
+        load({{"BROWSER_API_TOKEN", "secret-a"}, {"API_TOKEN", "secret-b"}}, {}, "host");
+        FAIL("accepted");
+    }
+    catch (ConfigError const& ex)
+    {
+        std::string const what = ex.what();
+        CHECK(what.find("API_TOKEN") != std::string::npos);
+        CHECK(what.find("secret") == std::string::npos);
+    }
+}
+
+TEST_CASE("an empty value is not set: the file counts, then the default")
+{
+    auto const loaded = load({{"WEB_PORT", ""}, {"BROWSER_REALTIME", " "}, {"NMOS_LABEL", ""}, {"LOG_LEVEL", ""}}, {{"WEB_PORT", "8200"}, {"NMOS_PORT", ""}}, "host");
+    CHECK(loaded.config.webPort == 8200);
+    CHECK(loaded.config.nmosPort == 3312);
+    CHECK(loaded.config.realtime);
+    CHECK(loaded.config.nmosLabel == "MXL Browser Source");
+    CHECK(loaded.config.logLevel == "info");
+}
+
+TEST_CASE("an import leaves the sender states alone: only IS-05 switches a sender")
+{
+    auto const dir = std::filesystem::temp_directory_path() / ("mbs-import-" + std::to_string(::getpid()));
+    Document doc((dir / "config.json").string());
+    REQUIRE(doc.setSender("audio", false));
+    picojson::value in;
+    REQUIRE(picojson::parse(in, R"({"source":{"url":"https://a.example/"},"senders":{"video":false,"audio":true}})").empty());
+    CHECK_FALSE(doc.importDocument(in));
+    CHECK(doc.source().url == "https://a.example/");
+    CHECK(doc.senders() == std::map<std::string, bool>{{"audio", false}});
+    std::filesystem::remove_all(dir);
+}
+
 TEST_CASE("a full volume keeps the old config document")
 {
     namespace fs = std::filesystem;

@@ -56,14 +56,15 @@ int main(int argc, char** argv)
         return code;
     }
 
-    auto env = mbs::config::processEnvironment();
+    auto const env = mbs::config::processEnvironment();
     std::unique_ptr<mbs::config::Document> document;
     mbs::config::Loaded loaded;
     try
     {
         // The file's own location comes from the environment only.
-        auto const stateDir = env.count("BROWSER_STATE_DIR") != 0 ? env["BROWSER_STATE_DIR"] : std::string("/config");
-        auto const file = env.count("BROWSER_CONFIG_FILE") != 0 && !env["BROWSER_CONFIG_FILE"].empty() ? env["BROWSER_CONFIG_FILE"] : stateDir + "/config.json";
+        auto const stateDir = mbs::config::environmentValue(env, "BROWSER_STATE_DIR");
+        auto const configFile = mbs::config::environmentValue(env, "BROWSER_CONFIG_FILE");
+        auto const file = !configFile.empty() ? configFile : (stateDir.empty() ? std::string("/config") : stateDir) + "/config.json";
         document = std::make_unique<mbs::config::Document>(file);
         document->load();
         loaded = mbs::config::load(env, document->settings(), hostname());

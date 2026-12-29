@@ -44,6 +44,7 @@ namespace mbs::app
 {
     class MxlClock;
     class MxlOutputs;
+    struct OutputsOn;
     class OgrafBridge;
 
     /// A startup failure with its exit code (75 or 78).
@@ -135,7 +136,11 @@ namespace mbs::app
         void updateEngineState();
         void scheduleReload(std::chrono::milliseconds delay);
         void supervisorLoop();
-        void restoreOutputs();
+        void outputsLoop();
+        void updateOutputs();
+        [[nodiscard]] OutputsOn outputsOn() const;
+        /// IS-05 activated master_enable of the sender "video", "key" or "audio" (nmos-cpp's thread).
+        void switchSender(std::string const& sender, bool enabled, std::string const& client);
         [[nodiscard]] std::string ownDomainId() const { return _cfg.mxlOutputDomainId.empty() ? _ids.domain : _cfg.mxlOutputDomainId; }
         void sendRendererProbe(); // caller holds _probeMutex
         void eventsLoop();
@@ -178,8 +183,11 @@ namespace mbs::app
         std::unique_ptr<mxlio::Domain> _domain;
         std::unique_ptr<MxlClock> _clock;
         std::unique_ptr<MxlOutputs> _outputs;
-        std::mutex _outputsMutex;  // restoreOutputs against shutdown
+        std::mutex _outputsMutex;  // updateOutputs against shutdown
         std::string _restoreError; // the last one logged
+        std::mutex _outputsWakeMutex;
+        std::condition_variable _outputsWake;
+        bool _senderSwitched = false; // a sender was switched: updateOutputs now
         std::unique_ptr<engine::Engine> _engine;
         std::unique_ptr<cef::Browser> _browser;
         std::unique_ptr<ops::InteractHub> _interact;
@@ -240,6 +248,7 @@ namespace mbs::app
         std::atomic<bool> _registered{false};     // on the Query API now
         std::atomic<bool> _registeredOnce{false}; // since the start: what /readyz waits for
         std::atomic<bool> _stopping{false};
+        std::atomic<bool> _stallLogged{false}; // /livez: a media thread stands still
         std::atomic<bool> _hangTerminating{false}; // the next renderer termination is the hang recovery
         std::mutex _closeMutex;
         std::condition_variable _closed;

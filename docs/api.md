@@ -6,7 +6,7 @@ Everything is on `WEB_PORT` (default 8160). JSON bodies are UTF-8. Errors are `{
 
 | Method | Path | Response |
 | --- | --- | --- |
-| GET | `/livez` | `200 {"live":true}` |
+| GET | `/livez` | `200 {"live":true}` or `503 {"live":false,…}`; `"thread":"tick"` or `"converter"` names a media thread that has not moved for 10 s |
 | GET | `/readyz` | `200 {"ready":true,"nmos_registered":true,"timing_trusted":true}` or `503 {"ready":false,"reason":"…",…}`. With a registry configured it waits until the node was registered once; later only `nmos_registered` shows a lost registry. `timing_trusted` is `false` when the TAI offset of the host clock is wrong |
 | GET | `/statusz` | plain text summary |
 | GET | `/metrics` | Prometheus text, prefix `mxl_browser_source_` |
@@ -147,12 +147,12 @@ No token (the page asks for it). SPEC §10.6.
 
 `source` is `env`, `file` or `default`. A secret's `value` is `""` and `set` tells whether it has one.
 
-`PUT /api/v1/config` with `{"KEY":"value", "OTHER":null}` writes the file layer (`null` removes the key) and answers `{"restart_required":["KEY"]}`. Keys set by the environment cannot be changed here (409).
+`PUT /api/v1/config` with `{"KEY":"value", "OTHER":null}` writes the file layer (`null` removes the key; an empty value means not set) and answers `{"restart_required":["KEY"]}`. Keys set by the environment cannot be changed here (409).
 
 `GET /api/v1/config/env` → `text/plain` `KEY=value` lines (secrets omitted).
 
 `GET /api/v1/config/export` → the config document (SPEC §11): `{"version":1,"settings":{…},"source":{…},"presets":[…],"senders":{…}}`.
-`POST /api/v1/config/import` with that document → `{"restart_required":[…]}`.
+`POST /api/v1/config/import` with that document → `{"restart_required":[…]}`. `senders` is ignored: only IS-05 switches a sender.
 
 ## WebSocket `/api/v1/events`
 

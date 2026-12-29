@@ -68,7 +68,8 @@ namespace mbs::config
 
         /// The whole document (export). Secrets in `omit` are left out of the settings.
         [[nodiscard]] picojson::value toJson(std::vector<std::string> const& omit = {}) const;
-        /// Replaces the document from an export (import) and writes it. Returns an error text.
+        /// Replaces the document from an export (import) and writes it; the sender states stay as they
+        /// are (only IS-05 switches a sender). Returns an error text.
         std::optional<std::string> importDocument(picojson::value const& doc);
 
     private:

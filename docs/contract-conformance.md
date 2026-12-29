@@ -1,10 +1,10 @@
 # Conformance with the media function contract
 
-State: version 1.5.0, contract version 1.0 (27 December 2026). "Lab" means checked by hand with this code on one A16 GPU host. Requirements for the platform (PLT) are not listed.
+State: version 1.5.0 and the changes under "Unreleased" in the CHANGELOG, contract version 1.0 (27 December 2026). "Lab" means checked by hand with this code on one A16 GPU host. Requirements for the platform (PLT) are not listed.
 
 The function writes flows and has no MXL inputs.
 
-Gaps: CFG-6, MXL-4, NET-8, HLT-4, STA-2, EXP-1, API-4, PRV-1 to PRV-7, WID-8, WID-9, WID-11, RES-6, RT-1, RT-3, RT-5, REL-1, REL-8, REL-9 (and so CON-1).
+Gaps: NET-8, HLT-4, STA-2, EXP-1, PRV-1 to PRV-7, WID-8, WID-9, WID-11, RES-6, RT-1, RT-3, RT-5, REL-1, REL-8, REL-9 (and so CON-1).
 
 ## 1. Conformance
 
@@ -24,7 +24,7 @@ Gaps: CFG-6, MXL-4, NET-8, HLT-4, STA-2, EXP-1, API-4, PRV-1 to PRV-7, WID-8, WI
 | CFG-3 | met | `tests/unit/test_config.cpp` |
 | CFG-4 | met | Lab: `BROWSER_FORMAT=999p` → exit 78; `tests/unit/test_config.cpp` |
 | CFG-5 | met | SPEC §11, `GET /api/v1/config` |
-| CFG-6 | gap | The state directory is `BROWSER_STATE_DIR` and the token `BROWSER_API_TOKEN`; `STATE_DIR` and `API_TOKEN` are not read. The OGraf library is `BROWSER_OGRAF_DIR` |
+| CFG-6 | met | `STATE_DIR` and `API_TOKEN` are second names of `BROWSER_STATE_DIR` and `BROWSER_API_TOKEN`; different values exit 78 (`tests/unit/test_config.cpp`). The OGraf library is `BROWSER_OGRAF_DIR` |
 | CFG-7 | met | `BROWSER_API_TOKEN` is marked secret and is not in the export (SPEC §11) |
 | CFG-8 | met | Lab: runs on an internal network; `HTTPS_PROXY` and `NO_PROXY` (SPEC §14.5). `HTTP_PROXY` is not read |
 | CFG-9 | met | Environment before `config.json` for every setting: `load()`, `tests/unit/test_config.cpp` |
@@ -36,7 +36,7 @@ Gaps: CFG-6, MXL-4, NET-8, HLT-4, STA-2, EXP-1, API-4, PRV-1 to PRV-7, WID-8, WI
 | MXL-1 | not applicable | No inputs; `MXL_DOMAIN_SCAN_PATH` sets the root |
 | MXL-2 | met | `prepareDomain()`; `tests/unit/test_setup.cpp` |
 | MXL-3 | met | Lab: error `domain_id_mismatch`, file unchanged |
-| MXL-4 | gap | Only `MXL_OUTPUT_DOMAIN_DIR` is written. But when that directory already has a `domain_def.json` with another id, the function logs `domain_id_mismatch`, announces that id and still writes its flows there |
+| MXL-4 | met | Only `MXL_OUTPUT_DOMAIN_DIR` is written. When `MXL_OUTPUT_DOMAIN_ID` is set and the directory has another id, the start ends with 78 and nothing is written (`tests/integration/sender_test.py`). Without that setting the id in the directory is taken over |
 | MXL-5 | met | `prepareDomain()` writes the files only when they are missing |
 | MXL-6 | met | No `hostIPC` in `deploy/`; lab: separate containers |
 | MXL-7 | met | `video/v210`, `video/v210a`, `audio/float32` |
@@ -86,12 +86,12 @@ Gaps: CFG-6, MXL-4, NET-8, HLT-4, STA-2, EXP-1, API-4, PRV-1 to PRV-7, WID-8, WI
 | NMOS-18 | not applicable | No public browser URLs are announced |
 | NMOS-19 | met | Lab: `/active` and IS-04 have the ids of the written flows, also after a PATCH with `auto` and after a format change with a restart |
 | NMOS-20 | met | `sr-ctrl` on the device; no receivers |
-| NMOS-21 | not applicable | No receivers. For senders, `false` stops the writing and `true` starts it again (`tests/integration/nmos_test.py`) |
+| NMOS-21 | not applicable | No receivers. For senders, `false` removes the flow and `true` creates it again with the same id (`tests/integration/sender_test.py`) |
 | NMOS-22 | met | Lab: IS-04 and IS-05 compared after every kind of PATCH |
 | NMOS-23 | not applicable | No receivers |
-| NMOS-24 | not applicable | No receivers. The state of the senders survives a restart (`nmos_test.py`) |
+| NMOS-24 | not applicable | No receivers. The state of the senders survives a restart and a kill (`sender_test.py`) |
 | NMOS-25 | met | It sends nothing to other nodes |
-| NMOS-26 | met | Lab: a PATCH with a foreign flow or domain id answers 400 and `/active` stays; `master_enable: false` stops the writing (`nmos_test.py`) |
+| NMOS-26 | met | `tests/integration/sender_test.py`: a foreign flow or domain id answers 400 (immediate, staged, scheduled, bulk) and staged and active stay; `master_enable: false` removes the flow |
 | NMOS-27 | met | The APIs start with the function; not measured separately |
 
 ## 6. Network
@@ -111,7 +111,7 @@ Gaps: CFG-6, MXL-4, NET-8, HLT-4, STA-2, EXP-1, API-4, PRV-1 to PRV-7, WID-8, WI
 
 | Requirement | Status | Evidence or reason |
 | --- | --- | --- |
-| HLT-1 | met | A task on the CEF thread must finish within 2 s; no external systems |
+| HLT-1 | met | A task on the CEF thread must finish within 2 s, and the tick and converter threads must move within 10 s (`tests/unit/test_engine.cpp`); no external systems |
 | HLT-2 | met | `Application::ready()`; lab: 503 before the registration, 200 after it, 200 with `nmos_registered: false` after the registry was killed. Limit: the node is looked up in the Query API, so after a kill the record of the previous run can count for the moment before this run registers |
 | HLT-3 | met | The page does not have to load |
 | HLT-4 | gap | The web port keeps answering with 1200 idle connections, and a client that does not read is dropped (lab, `tests/integration/interact_test.py`). But `NMOS_PORT` (nmos-cpp) has no connection limit and shares the file descriptors: 1200 idle connections there stop `/livez` until they close (limit of 1024 open files). Not measured on a fully loaded host |
@@ -164,7 +164,7 @@ Gaps: CFG-6, MXL-4, NET-8, HLT-4, STA-2, EXP-1, API-4, PRV-1 to PRV-7, WID-8, WI
 | API-1 | met | `docs/api.md`, `docs/interact.schema.json`. No OpenAPI document (only recommended) |
 | API-2 | met | `/api/v1/events`, `/api/v1/interact`; `tests/integration/interact_test.py` with a client that does not read |
 | API-3 | met | The pages show the state of the server |
-| API-4 | gap | The token is supported, but its setting is `BROWSER_API_TOKEN`, not `API_TOKEN` (see CFG-6) |
+| API-4 | met | `API_TOKEN` or `BROWSER_API_TOKEN` (CFG-6) |
 | API-5 | met | `/api/v1/info`, metric `info` |
 
 ## 12. Observability
@@ -242,7 +242,7 @@ Gaps: CFG-6, MXL-4, NET-8, HLT-4, STA-2, EXP-1, API-4, PRV-1 to PRV-7, WID-8, WI
 
 | Requirement | Status | Evidence or reason |
 | --- | --- | --- |
-| REL-1 | gap | `X.Y.Z` tags are never moved. The short tags `X.Y`, `X` and `codecs` move to the newest release |
+| REL-1 | gap | `X.Y.Z` tags are never moved, and there are no short tags `X.Y` and `X`. The tag `codecs` moves to the newest codecs image |
 | REL-2 | met | Versions since 1.0.0 |
 | REL-3 | met | Labels of the image 1.4.0 checked |
 | REL-4 | met | The image build of a tag runs the unit tests; the integration tests and AMWA run in the CI of `main` and of pull requests, not of the tag |

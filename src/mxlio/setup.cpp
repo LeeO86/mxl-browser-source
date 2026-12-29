@@ -15,6 +15,7 @@
 #include "picojson/picojson.h"
 #include "util/json.hpp"
 #include "util/logging.hpp"
+#include "util/uuid.hpp"
 
 namespace mbs::mxlio
 {
@@ -84,7 +85,7 @@ namespace mbs::mxlio
                 throw std::runtime_error(def.string() + " has no id");
             }
             out.id = v.get("id").get<std::string>();
-            if (out.id != wantedId)
+            if (!util::sameId(out.id, wantedId))
             {
                 out.mismatch = true;
                 return out; // not ours: nothing is added to it
@@ -168,7 +169,7 @@ namespace mbs::mxlio
             return false; // already gone
         }
         // The id is read again: the directory may have been replaced while the function ran.
-        if (d.empty() || d == r || d == d.root_path() || fs::exists(d / "x-mxl-fabrics-agent.mirror") || domainIdOf(d) != ownId || holdsOtherDomain(d))
+        if (d.empty() || d == r || d == d.root_path() || fs::exists(d / "x-mxl-fabrics-agent.mirror") || !util::sameId(domainIdOf(d), ownId) || holdsOtherDomain(d))
         {
             log::error("domain_cleanup_refused", {{"path", dir}});
             return false;
