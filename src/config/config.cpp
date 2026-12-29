@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
 #include <set>
 #include <sstream>
@@ -104,6 +105,9 @@ namespace mbs::config
             };
             return table;
         }
+
+        // Names of the common contract for the same settings (environment only).
+        std::map<std::string, std::string> const kSecondNames = {{"BROWSER_STATE_DIR", "STATE_DIR"}, {"BROWSER_API_TOKEN", "API_TOKEN"}};
 
         std::string trim(std::string s)
         {
@@ -292,6 +296,31 @@ namespace mbs::config
         return true;
     }
 
+    std::string environmentValue(std::map<std::string, std::string> const& env, std::string const& key)
+    {
+        auto const get = [&](std::string const& name) {
+            auto const it = env.find(name);
+            return it == env.end() ? std::string() : trim(it->second);
+        };
+        auto const value = get(key);
+        if (key == "HTTPS_PROXY" || key == "NO_PROXY")
+        {
+            return env.contains(key) ? value : get(lower(key));
+        }
+        auto const second = kSecondNames.find(key);
+        auto const other = second == kSecondNames.end() ? std::string() : get(second->second);
+        // A directory: "/config" and "/config/" are the same.
+        auto const same = [&] {
+            auto const path = [](std::string const& text) { return (std::filesystem::path(text) / "").lexically_normal(); };
+            return value == other || (key == "BROWSER_STATE_DIR" && path(value) == path(other));
+        };
+        if (!value.empty() && !other.empty() && !same())
+        {
+            throw ConfigError(key, key + " and " + second->second + " are two names of one setting and have different values: set only one");
+        }
+        return value.empty() ? other : value;
+    }
+
     Loaded load(std::map<std::string, std::string> const& env, std::map<std::string, std::string> const& file, std::string const& hostname)
     {
         Loaded out;
@@ -304,27 +333,20 @@ namespace mbs::config
             info.restart = d.restart;
             info.secret = d.secret;
             info.description = d.description;
-            std::optional<std::string> value;
-            auto envIt = env.find(d.key);
-            if (envIt == env.end() && (info.key == "HTTPS_PROXY" || info.key == "NO_PROXY"))
+            // An empty value is not set: the next layer counts.
+            info.source = "env";
+            info.value = environmentValue(env, info.key);
+            if (info.value.empty())
             {
-                envIt = env.find(lower(info.key));
-            }
-            if (envIt != env.end())
-            {
-                value = envIt->second;
-                info.source = "env";
-            }
-            else if (auto const fileIt = file.find(d.key); fileIt != file.end())
-            {
-                value = fileIt->second;
+                auto const fileIt = file.find(d.key);
                 info.source = "file";
+                info.value = fileIt == file.end() ? std::string() : trim(fileIt->second);
             }
-            else
+            if (info.value.empty())
             {
                 info.source = "default";
+                info.value = info.defaultValue;
             }
-            info.value = value ? trim(*value) : info.defaultValue;
             values[info.key] = info.value;
             out.table.push_back(std::move(info));
         }

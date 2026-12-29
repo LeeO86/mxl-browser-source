@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # The integration tests of SPEC §17 against an image, in software mode on a tmpfs MXL root (CI):
 # the counters at 0 right after start, interaction and IME, dialogs/popups/downloads/permissions,
-# templates/crash/hang, service workers, IS-05 enable and restart, then the lifecycle of guideline
+# templates/crash/hang, service workers, IS-05 enable and restart, senders off and on, then the lifecycle of guideline
 # G14: registered → SIGTERM → exit 143, node gone from the Query API, own domain removed, and
 # service workers off and on in a second container. A registry runs next to it (the platform's
 # image with docker/registry.json).
@@ -20,7 +20,7 @@ REGISTRY=docker.io/gemini2350/nmos-cpp-registry:sha-53481ff@sha256:3c2fa0793ce33
 HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$ART"
 cleanup() {
-    for c in "$NAME" mbs-it-sw mbs-it-a mbs-it-b mbs-it-c mbs-it-registry; do
+    for c in "$NAME" mbs-it-sw mbs-it-a mbs-it-b mbs-it-c mbs-it-sender mbs-it-sender-b mbs-it-sender-c mbs-it-registry; do
         docker logs "$c" >"$ART/$c.log" 2>&1 || true
         docker rm -f "$c" >/dev/null 2>&1 || true
     done
@@ -97,4 +97,5 @@ docker logs mbs-it-sw >"$ART/mbs-it-sw-off.log" 2>&1 || true
 sw_container true
 python3 sw_test.py 127.0.0.1:8170 on "$HOST_IP" 18471
 python3 overlap_test.py "$IMAGE"
+python3 sender_test.py "$IMAGE"
 echo "integration tests passed"

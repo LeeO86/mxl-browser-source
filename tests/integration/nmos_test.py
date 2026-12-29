@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """IS-05 sender enable (SPEC §8.2, §17) against a running container: every sender is disabled and
 enabled through the Connection API (active document, /api/v1/nmos, sender_enabled). The video flow
-is read with the image's grain reader (`docker exec`, `DOCKER='sudo docker'` if needed): no new
-grains while disabled. Then one sender stays disabled across `docker restart`. Standard library only.
+is read with the image's grain reader (`docker exec`, `DOCKER='sudo docker'` if needed): it is not
+in the domain while disabled. sender_test.py has the details. Then one sender stays disabled across `docker restart`. Standard library only.
 
     nmos_test.py [host:port] [container] [domain-dir] [nmos-port]
 
@@ -49,8 +49,7 @@ def grains_read(flow, seconds=2):
     out = subprocess.run([*os.environ.get("DOCKER", "docker").split(), "exec", CONTAINER, "mxl-bs-grain-reader", "counter", "--domain", DOMAIN,
                           "--flow", flow, "--width", str(width), "--seconds", str(seconds)], capture_output=True, text=True).stdout
     found = re.search(r"RESULT grains=(\d+)", out)
-    assert found, out
-    return int(found.group(1))
+    return int(found.group(1)) if found else 0
 
 
 def wait_ready(seconds=60):
@@ -74,8 +73,7 @@ def toggle(name, s):
     check(name, s, True)
     on = grains_read(s["flow_id"]) if name == "video" else None
     if off is not None:
-        # The reader starts with the head grain, which was written before the disable: at most 1.
-        assert off <= 1 and on >= 90, (off, on)
+        assert off == 0 and on >= 90, (off, on)
     reads = f"; grains read in 2 s: {off} disabled, {on} enabled" if off is not None else ""
     print(f"{name}: disable and enable through IS-05, active document, /api/v1/nmos and sender_enabled agree{reads}")
 

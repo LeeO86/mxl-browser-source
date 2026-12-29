@@ -78,6 +78,13 @@ namespace mbs::util
         return out;
     }
 
+    bool sameId(std::string_view a, std::string_view b)
+    {
+        auto const x = parseUuid(a);
+        auto const y = parseUuid(b);
+        return x && y ? x->bytes == y->bytes : a == b;
+    }
+
     namespace
     {
         std::uint32_t rotl(std::uint32_t v, int n)

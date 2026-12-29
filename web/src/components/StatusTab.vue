@@ -114,7 +114,7 @@ onMounted(async () => {
             <td>{{ name }}</td>
             <td><code>{{ snd.id }}</code></td>
             <td><code>{{ snd.flow_id }}</code></td>
-            <td><span class="pill" :class="snd.enabled ? 'on' : 'off'">{{ yesNo(snd.enabled) }}</span></td>
+            <td><span class="pill" :class="snd.enabled ? 'on' : 'off'">{{ snd.enabled ? "yes" : "off by NMOS" }}</span></td>
           </tr>
         </tbody>
       </table>

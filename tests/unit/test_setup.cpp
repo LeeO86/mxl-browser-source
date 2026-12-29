@@ -109,6 +109,9 @@ TEST_CASE("nothing is added to a domain directory with another id")
     std::ofstream(root / "a" / "domain_def.json") << R"({"id":"7d1f3a52-0a0e-5d3c-8f0e-6d0f3a1b2c4d"})";
     CHECK(prepareDomain(root.string(), (root / "a").string(), "2e3021a6-6093-5d97-a25d-341aade2db6a", "a", 200'000'000, true).mismatch);
     CHECK_FALSE(fs::exists(root / "a" / "options.json"));
+    // The same UUID in capital letters is the same id.
+    CHECK_FALSE(prepareDomain(root.string(), (root / "a").string(), "7D1F3A52-0A0E-5D3C-8F0E-6D0F3A1B2C4D", "a", 200'000'000, true).mismatch);
+    CHECK(removeDomain(root.string(), (root / "a").string(), "7D1F3A52-0A0E-5D3C-8F0E-6D0F3A1B2C4D"));
     fs::remove_all(root);
 }
 

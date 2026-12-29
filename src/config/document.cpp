@@ -182,10 +182,12 @@ namespace mbs::config
     std::optional<std::string> Document::importDocument(picojson::value const& doc)
     {
         std::lock_guard lock{_mu};
+        auto const senders = _senders;
         if (auto const e = replaceLocked(doc))
         {
             return e;
         }
+        _senders = senders; // only IS-05 switches a sender
         if (!saveLocked())
         {
             return std::string("cannot write ") + _path;

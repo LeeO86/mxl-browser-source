@@ -8,11 +8,13 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -224,6 +226,10 @@ namespace mbs::engine
         void setAudioActive(bool active, bool drain = false);
         void setAvOffsetMs(int offsetMs);
 
+        /// The media thread that must run but has not moved for `limit`: "tick" or "converter", empty when
+        /// both are fine, before start() and from stop() on. Waiting for a paint is not standing still.
+        [[nodiscard]] std::string stalledThread(std::chrono::milliseconds limit = std::chrono::seconds(10)) const;
+
         void setEnabled(Flow flow, bool enabled);
         [[nodiscard]] bool enabled(Flow flow) const;
 
@@ -300,6 +306,8 @@ namespace mbs::engine
         std::uint64_t _previewTicket = 0; // the newest request
         bool _stopping = false;
         std::atomic<bool> _stop{false};
+        std::atomic<std::int64_t> _tickBeat{0};       // CLOCK_MONOTONIC ns of the tick thread's last turn (0: not started)
+        std::atomic<std::int64_t> _converterBusy{0};  // CLOCK_MONOTONIC ns since the converter works on one frame (0: it waits)
 
         // When the newest BeginFrame was sent (TAI ns), for the paint latency.
         std::atomic<std::uint64_t> _lastBeginFrameNs{0};

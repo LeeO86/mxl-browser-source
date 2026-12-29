@@ -79,6 +79,11 @@ namespace mbs::app
             return out;
         }
 
+        engine::Flow flowOf(std::string const& sender)
+        {
+            return sender == "key" ? engine::Flow::Key : sender == "audio" ? engine::Flow::Audio : engine::Flow::Video;
+        }
+
         util::Uuid uuid(std::string const& text)
         {
             return util::parseUuid(text).value_or(util::Uuid{});
@@ -300,6 +305,11 @@ namespace mbs::app
         _domainId = setup.id;
         if (setup.mismatch)
         {
+            if (!_cfg.mxlOutputDomainId.empty())
+            {
+                throw StartupError(78, "MXL_OUTPUT_DOMAIN_ID: " + _domainDir + "/domain_def.json has the id " + setup.id + ", not " + ownDomainId() +
+                                           ": the directory belongs to another domain, nothing was written there");
+            }
             log::error("domain_id_mismatch", {{"path", _domainDir}, {"existing", setup.id}, {"configured", ownDomainId()}, {"details", "keeping the existing id"}});
         }
         mxlio::raiseFileLimit();
@@ -347,7 +357,10 @@ namespace mbs::app
                 audio->deviceId = uuid(_ids.device);
                 audio->channelCount = static_cast<std::uint32_t>(_cfg.audioChannels);
             }
-            _outputs = std::make_unique<MxlOutputs>(*_domain, _domainDir, std::move(video), std::move(key), std::move(audio));
+            auto const senders = _doc->senders(); // the IS-05 states of the last run
+            auto const on = [&](char const* name) { return !senders.contains(name) || senders.at(name); };
+            _outputs = std::make_unique<MxlOutputs>(
+                *_domain, _domainDir, std::move(video), std::move(key), std::move(audio), OutputsOn{on("video"), on("key"), on("audio")});
             _writersOpen.store(true);
         }
         catch (std::exception const& ex)
@@ -424,7 +437,7 @@ namespace mbs::app
         _engine->setAvOffsetMs(_cfg.avOffsetMs);
         for (auto const& [name, enabled] : _doc->senders())
         {
-            _engine->setEnabled(name == "key" ? engine::Flow::Key : name == "audio" ? engine::Flow::Audio : engine::Flow::Video, enabled);
+            _engine->setEnabled(flowOf(name), enabled);
         }
         log::info("mxl_ready", {{"domain", _domainDir}, {"domain_id", _domainId}, {"video_delay_grains", es.videoDelayGrains},
                                    {"video_delay_max_grains", std::max(es.videoDelayGrains, es.videoDelayMaxGrains)}, {"audio_buffer_max_ms", std::max(_cfg.audioBufferMs, _cfg.audioBufferMaxMs)},
@@ -682,11 +695,8 @@ namespace mbs::app
         ns.audioChannels = _cfg.audioChannels;
         ns.enabled = _doc->senders();
         ns.shutdownTimeoutS = _cfg.shutdownTimeoutS;
-        _node = std::make_unique<nmos::Node>(ns, [this](std::string const& sender, bool enabled) {
-            _engine->setEnabled(sender == "key" ? engine::Flow::Key : sender == "audio" ? engine::Flow::Audio : engine::Flow::Video, enabled);
-            _doc->setSender(sender, enabled); // IS-05 state survives a restart (G9)
-            _metrics.set("sender_enabled", {{"sender", sender}}, enabled ? 1 : 0);
-        });
+        _node = std::make_unique<nmos::Node>(
+            ns, [this](std::string const& sender, bool enabled, std::string const& client) { switchSender(sender, enabled, client); });
         try
         {
             _node->start();
@@ -701,6 +711,7 @@ namespace mbs::app
     {
         _engine->start();
         _threads.emplace_back([this] { supervisorLoop(); });
+        _threads.emplace_back([this] { outputsLoop(); });
         _threads.emplace_back([this] { eventsLoop(); });
         _threads.emplace_back([this] { previewLoop(); });
         _threads.emplace_back([this] { readinessLoop(); });
@@ -1384,47 +1395,97 @@ namespace mbs::app
         return {};
     }
 
-    // Once a second: reload timers (crash backoff, reload_interval_s), the renderer liveness
-    // probe, the interaction timeout, and the CEF processes' memory.
-    // The own flows or the whole domain directory removed from outside: MXL reports no error for it,
-    // the grains go into memory no reader can open. Create them again (SPEC §9).
-    void Application::restoreOutputs()
+    OutputsOn Application::outputsOn() const
+    {
+        return {_engine->enabled(engine::Flow::Video), _engine->enabled(engine::Flow::Key), _engine->enabled(engine::Flow::Audio)};
+    }
+
+    // The engine stops or starts writing at once. The flow is removed or created on the outputs
+    // thread: for a large one that takes several frames, too long for the tick or nmos-cpp's thread.
+    void Application::switchSender(std::string const& sender, bool enabled, std::string const& client)
+    {
+        bool const changed = _engine->enabled(flowOf(sender)) != enabled;
+        _engine->setEnabled(flowOf(sender), enabled);
+        _doc->setSender(sender, enabled); // IS-05 state survives a restart (G9)
+        _metrics.set("sender_enabled", {{"sender", sender}}, enabled ? 1 : 0);
+        if (changed)
+        {
+            log::info(enabled ? "sender_enabled" : "sender_disabled", {{"sender", sender}, {"client", client}});
+        }
+        {
+            std::lock_guard lock{_outputsWakeMutex};
+            _senderSwitched = true;
+        }
+        _outputsWake.notify_one();
+    }
+
+    // Once a second, and at once when a sender was switched.
+    void Application::outputsLoop()
+    {
+        while (!_stopping.load())
+        {
+            {
+                std::unique_lock lock{_outputsWakeMutex};
+                _outputsWake.wait_for(lock, std::chrono::seconds(1), [this] { return _senderSwitched; });
+                _senderSwitched = false;
+            }
+            updateOutputs();
+        }
+    }
+
+    // The flows on the disk follow the senders (SPEC §8.2). And the own flows or the whole domain
+    // directory may be removed from outside: MXL reports no error for it, the grains go into memory
+    // no reader can open. Create them again (SPEC §9).
+    void Application::updateOutputs()
     {
         std::lock_guard lock{_outputsMutex};
-        if (!_outputs || !_outputs->missing())
+        if (!_outputs)
         {
             return;
         }
-        if (_writersOpen.exchange(false))
+        auto const on = outputsOn();
+        _outputs->removeOff(on);
+        bool const lost = _outputs->lost(on);
+        if (lost && _writersOpen.exchange(false))
         {
             log::warn("mxl_flows_removed", {{"domain", _domainDir}, {"details", "the output flows are gone from the domain directory, creating them again"}});
         }
         try
         {
-            auto const setup = mxlio::prepareDomain(_cfg.mxlScanPath, _domainDir, _domainId, _cfg.label, _cfg.mxlHistoryNs, _cfg.requireTmpfs);
-            if (setup.mismatch)
+            if (_outputs->missing(on))
             {
-                throw std::runtime_error("the domain directory now has the id " + setup.id);
+                auto const setup = mxlio::prepareDomain(_cfg.mxlScanPath, _domainDir, _domainId, _cfg.label, _cfg.mxlHistoryNs, _cfg.requireTmpfs);
+                if (setup.mismatch)
+                {
+                    throw std::runtime_error("the domain directory now has the id " + setup.id);
+                }
+                if (util::sameId(_domainId, ownDomainId()))
+                {
+                    _domain->garbageCollect(); // a dead flow in the place of ours
+                }
+                _outputs->createMissing(on);
             }
-            if (_domainId == ownDomainId())
-            {
-                _domain->garbageCollect(); // a dead flow in the place of ours
-            }
-            _metrics.inc("mxl_flows_recreated_total", {}, _outputs->recreateMissing());
             _writersOpen.store(true);
             _restoreError.clear();
-            log::info("mxl_flows_recreated", {{"domain", _domainDir}});
         }
         catch (std::exception const& ex)
         {
+            _writersOpen.store(false);
             if (_restoreError != ex.what()) // tried every second, logged once
             {
                 _restoreError = ex.what();
                 log::error("mxl_flows_recreate_failed", {{"domain", _domainDir}, {"error", _restoreError}});
             }
         }
+        if (int const count = _outputs->takeRecreated(); count > 0)
+        {
+            _metrics.inc("mxl_flows_recreated_total", {}, count);
+            log::info("mxl_flows_recreated", {{"domain", _domainDir}, {"flows", count}});
+        }
     }
 
+    // Once a second: reload timers (crash backoff, reload_interval_s), the renderer liveness
+    // probe, the interaction timeout, and the CEF processes' memory.
     void Application::supervisorLoop()
     {
         while (!_stopping.load())
@@ -1434,7 +1495,6 @@ namespace mbs::app
             {
                 break;
             }
-            restoreOutputs();
             auto const now = Clock::now();
             auto const source = _doc->source();
             bool reload = false;

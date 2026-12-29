@@ -22,6 +22,11 @@ namespace mbs::engine
         constexpr int kTickPriority = 10;   // SCHED_FIFO, as the gateway's media threads
         constexpr int kConvertPriority = 9; // below the tick: the tick must never wait for a conversion
 
+        std::int64_t steadyNs()
+        {
+            return std::chrono::nanoseconds(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+
         void allocate(GrainBuffers& set, EngineSettings const& s)
         {
             set.fill.assign(static_cast<std::size_t>(convert::v210RowBytes(s.width)) * s.height, 0);
@@ -176,6 +181,7 @@ namespace mbs::engine
             return;
         }
         _started = true;
+        _tickBeat.store(steadyNs());
         _converter = std::thread([this] { converterLoop(); });
         _ticker = std::thread([this] { tickLoop(); });
     }
@@ -196,6 +202,17 @@ namespace mbs::engine
         {
             _converter.join();
         }
+    }
+
+    std::string Engine::stalledThread(std::chrono::milliseconds limit) const
+    {
+        if (_stop.load())
+        {
+            return {};
+        }
+        auto const now = steadyNs();
+        auto const old = [&](std::int64_t since) { return since != 0 && now - since > std::chrono::nanoseconds(limit).count(); };
+        return old(_tickBeat.load()) ? "tick" : old(_converterBusy.load()) ? "converter" : "";
     }
 
     void Engine::paint(std::uint8_t const* bgra, std::size_t stride, std::uint32_t width, std::uint32_t height)
@@ -508,6 +525,7 @@ namespace mbs::engine
             bool previewWanted = false;
             std::uint64_t ticket = 0; // the newest preview request; the frame is taken after it
             {
+                _converterBusy.store(0);
                 std::unique_lock lock{_wakeMutex};
                 _wake.wait(lock, [this] { return _paintPending || _previewRequested || _stopping; });
                 if (_stopping)
@@ -517,6 +535,7 @@ namespace mbs::engine
                 _paintPending = false;
                 previewWanted = std::exchange(_previewRequested, false);
                 ticket = _previewTicket;
+                _converterBusy.store(steadyNs());
             }
             auto const frame = _store.take();
             if (frame.bgra != nullptr)
@@ -604,6 +623,7 @@ namespace mbs::engine
         std::uint64_t next = _clock.indexAt(_clock.nowNs()) + 1;
         while (!_stop.load())
         {
+            _tickBeat.store(steadyNs());
             _clock.sleepUntil(_clock.indexNs(next) + _settings.marginNs);
             if (_stop.load())
             {

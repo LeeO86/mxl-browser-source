@@ -88,8 +88,10 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 FROM deps AS build
 ARG MXL_REF=218ddaa0a08c12ffe75fc475ae65aa3d9eef16d7
 ARG NMOS_CPP_REF=fe303849527394b03bdedc8f161f377fe458bb62
+ARG CEF_VERSION=144.0.21+g4f5b28c+chromium-144.0.7559.248
 COPY . /src
 COPY --from=webui /web/dist /src/web/dist
+COPY --from=webui /web/node_modules/vue/LICENSE /tmp/vue-LICENSE
 RUN cmake -S /src -B /src/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_PREFIX_PATH="/opt/mxl;/tmp/mxl/build/vcpkg_installed/x64-linux" \
         -DMBS_WITH_CEF=ON -DCEF_ROOT=/opt/cef -DNMOS_CPP_DIR=/opt/nmos-cpp/Development \
@@ -97,6 +99,7 @@ RUN cmake -S /src -B /src/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
     && cmake --build /src/build -j"$(nproc)" \
     && /src/build/unit-tests \
     && gcc -shared -fPIC -O2 -o /src/build/libmallinfo_shim.so /src/docker/mallinfo_shim.c
+RUN MXL_REF="${MXL_REF}" NMOS_CPP_REF="${NMOS_CPP_REF}" CEF_VERSION="${CEF_VERSION}" /src/docker/third-party.sh /third-party
 
 FROM ${UBUNTU} AS runtime
 ARG MXL_REF=218ddaa0a08c12ffe75fc475ae65aa3d9eef16d7
@@ -119,19 +122,17 @@ COPY --from=build /src/build/grain_reader /usr/local/bin/mxl-bs-grain-reader
 COPY --from=build /opt/mxl/lib/ /usr/local/lib/
 COPY --from=build /tmp/mxl/build/vcpkg_installed/x64-linux/lib/ /usr/local/lib/
 COPY templates/ /usr/local/share/mxl-browser-source/templates/
-# Licences: CEF (BSD-3-Clause) and Chromium's third-party components (CREDITS.html), see THIRD_PARTY_NOTICES.md.
+# Licences: the list and the texts, CEF's own (BSD-3-Clause) and Chromium's components (CREDITS.html).
 COPY --from=cef /opt/cef/LICENSE.txt /opt/cef/CREDITS.html /usr/share/doc/mxl-browser-source/cef/
-COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/mxl-browser-source/
-# Vendored for OGraf (docs/ograf.md): jsoncons (BSL-1.0), miniz (MIT), the EBU OGraf schemas (MIT).
-COPY third_party/jsoncons/LICENSE /usr/share/doc/mxl-browser-source/jsoncons/LICENSE
-COPY third_party/miniz/LICENSE /usr/share/doc/mxl-browser-source/miniz/LICENSE
-COPY third_party/ograf/LICENSE /usr/share/doc/mxl-browser-source/ograf-schemas/LICENSE
+COPY --from=build /third-party/ /usr/share/doc/mxl-browser-source/
+COPY LICENSE /usr/share/doc/mxl-browser-source/
 # The NVIDIA container toolkit injects libEGL_nvidia but not the glvnd vendor file; without it
 # EGL falls back to llvmpipe (spike S1).
 RUN mkdir -p /usr/share/glvnd/egl_vendor.d \
     && printf '{"file_format_version":"1.0.0","ICD":{"library_path":"libEGL_nvidia.so.0"}}\n' > /usr/share/glvnd/egl_vendor.d/10_nvidia.json \
     && ln -s /usr/local/lib/mxl-browser-source/mxl-browser-source /usr/local/bin/mxl-browser-source \
     && ldconfig \
+    && dpkg-query -W -f '${Package} ${Version}\n' > /usr/share/doc/mxl-browser-source/ubuntu-packages.txt \
     && if ! getent passwd 1000 >/dev/null; then useradd --uid 1000 --no-create-home --shell /usr/sbin/nologin mxl; fi \
     && mkdir -p /config /tmp/home && chown 1000:1000 /config /tmp/home
 LABEL io.dmf.mxl.revision="${MXL_REF}" \

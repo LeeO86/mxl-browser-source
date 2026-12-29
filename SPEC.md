@@ -428,8 +428,9 @@ A format or key-mode change gives new flow ids (MXL flow definitions differ); se
 ### 8.2 IS-05
 
 - Senders report the active `mxl_domain_id` and `mxl_flow_id` (BCP-007-03); the constraints enumerate exactly those values.
-- `master_enable: false` stops committing grains (and samples) of that flow; the flow stays in the domain and readers see no new grains. `true` resumes at the current index. Senders start enabled.
-- The enable state persists in `/config/state.json` and is restored on start (G9 SHOULD); the active document matches what is written.
+- `master_enable: false` stops the writing of that sender's flow and removes the flow from the domain, also while readers hold it. `true` creates it again with the same id and writes from the current index; the first grain is there within 1 s. The other flows are not held up or created again (one lock per output, a separate thread for the disk work). IS-05 `/active`, IS-04 `subscription.active` (which follows only `master_enable`), `sender_enabled`, the UI and the disk say the same. A sender that is off is not a fault: `/readyz` stays 200. Each change is logged (`sender_enabled`, `sender_disabled`) with the sender and the address of the client, also when it was scheduled. Senders start enabled.
+- `mxl_domain_id` and `mxl_flow_id` accept the own value, `"auto"` and `null` (both mean the own value). Any other id gets 400, also when it is only staged, scheduled or sent in bulk, and the staged and active documents stay as they were.
+- The enable state is in the `senders` object of `config.json` and is restored on start: a sender that was off stays off, and a flow that a killed process left of it is removed (not in a directory whose other id was taken over because `MXL_OUTPUT_DOMAIN_ID` is not set: nothing is cleaned up there, §9). Only IS-05 changes it; the import of a configuration does not. A scheduled activation that has not happened yet is lost at a restart.
 
 ### 8.3 Registry
 
@@ -440,7 +441,7 @@ nmos-cpp swallows listener errors (`server.cpp` `open_listeners`): after the nod
 ## 9. Domains and MXL I/O
 
 - `MXL_DOMAIN_SCAN_PATH` (default `/Volumes/mxl`) is the MXL root. **It MUST be a tmpfs:** at start the process checks it with `statfs` (`TMPFS_MAGIC`). If it is missing or not a tmpfs, the process logs `mxl_root_not_tmpfs` with the path and the fix ("mount a tmpfs at … or set BROWSER_REQUIRE_TMPFS=false for tests") and exits 78. `BROWSER_REQUIRE_TMPFS=false` is for CI and unit tests only.
-- Own domain: `MXL_OUTPUT_DOMAIN_DIR` (default `<scan path>/browser-source-<seed>`) with `MXL_OUTPUT_DOMAIN_ID` (default the UUIDv5 above). Created with `domain_def.json` and `options.json` (`urn:x-mxl:option:history_duration/v1.0` = `MXL_HISTORY_DURATION_NS`, default 200 ms) only when missing; never rewritten. An existing `domain_def.json` with another id is logged (`domain_id_mismatch`) and kept, and NMOS announces that id (test player 1.0.2). The process never writes into another domain or a mirror (`x-mxl-fabrics-agent.mirror`).
+- Own domain: `MXL_OUTPUT_DOMAIN_DIR` (default `<scan path>/browser-source-<seed>`) with `MXL_OUTPUT_DOMAIN_ID` (default the UUIDv5 above). Created with `domain_def.json` and `options.json` (`urn:x-mxl:option:history_duration/v1.0` = `MXL_HISTORY_DURATION_NS`, default 200 ms) only when missing; never rewritten. An existing `domain_def.json` with another id is never changed. When `MXL_OUTPUT_DOMAIN_ID` is set, the process exits 78 and writes nothing into the directory; otherwise it logs `domain_id_mismatch`, and NMOS announces that id (test player 1.0.2). Ids are compared as UUIDs: capital letters make no difference. The process never writes into another domain or a mirror (`x-mxl-fabrics-agent.mirror`).
 - Writers: one per flow, opened at start and kept; flow definitions carry label, group hint and colorimetry. `mxlGarbageCollectFlows` at start and before removed flows are created again, only when the directory has the own domain id. The audio writer announces one grain period as its commit size.
 - Flows removed from outside (another process deleted a flow or the whole domain directory): MXL reports no error to the writer, so the function compares the flow's data file with the one it opened once per second and creates what is missing again, with the same ids (`mxl_flows_removed`, `mxl_flows_recreated`, `mxl_flows_recreated_total`). Flows that are still there are not touched. `/readyz` is 503 while a flow is missing. A directory that came back with another domain id is not written to; that is logged and tried again. When a second instance with the same ids was faster, its flow is opened and never deleted.
 - MXL keeps one file descriptor per grain: the process raises `RLIMIT_NOFILE` soft to hard at start (test player, SRT gateway and fabrics agent all hit Docker's 1024).
@@ -512,7 +513,7 @@ With `BROWSER_API_TOKEN` set, every `/api/v1/…` and `/devtools/…` request ne
 
 ### 10.5 Ops
 
-- `/livez`: the process and the CEF message loop answer (a UI-thread task completes within 2 s).
+- `/livez`: the process and the CEF message loop answer (a UI-thread task completes within 2 s), and the media threads move. When the tick thread or the converter thread has not moved for 10 s, the answer is 503 with `thread` (`tick`, `converter`), and `media_thread_stalled` is logged once.
 - `/readyz`: 200 when the browser exists, the writers are open and, with a registry configured, the node was on the Query API at least once since the start. A registry lost later does not change the code; `nmos_registered` in the body and the metric show it. `timing_trusted` in the body is false when CLOCK_TAI − CLOCK_REALTIME is not 37 s (logged at start as `timing_untrusted`; the function starts anyway). A page that fails to load does not make the function unready (the output holds); a CEF that cannot start does.
 - `/statusz`: human-readable summary.
 - `/metrics`: §12.
@@ -543,7 +544,7 @@ The contract of mxl-webrtc-monitor 1.3.0, mxl-replay 1.4.0 and mxl-color-correct
 
 ## 11. Configuration
 
-Precedence: environment > `BROWSER_CONFIG_FILE` (default `/config/config.json`) > defaults. Unknown environment variables are ignored (CI exports `NMOS_CPP_REF`, which once made the multiviewer exit 78). An invalid value exits 78 with the key and the reason; values are never logged when a key is marked secret.
+Precedence: environment > `BROWSER_CONFIG_FILE` (default `/config/config.json`) > defaults. An empty value means not set: the next layer counts. Unknown environment variables are ignored (CI exports `NMOS_CPP_REF`, which once made the multiviewer exit 78). An invalid value exits 78 with the key and the reason; values are never logged when a key is marked secret.
 
 The file is one JSON document, written atomically by the UI and the API (`tmp` + `fsync` + `rename`; a failed write keeps the old file and logs `config_save_failed`) and readable by hand:
 
@@ -574,7 +575,7 @@ The file is one JSON document, written atomically by the UI and the API (`tmp` +
 }
 ```
 
-`settings` holds strings with the environment names; `source`, `presets` and `senders` are the live documents. Changes through the UI or the API to `source`, `presets` and `senders` apply at once; changes to settings marked "Restart" apply on the next start and are reported as `restart_required`. **A hand edit of the file is read only at start: restart the service after editing it.** Export and import (`/api/v1/config/export`, `/import`, buttons in the UI) use the same document; `BROWSER_API_TOKEN` is never exported.
+`settings` holds strings with the environment names; `source`, `presets` and `senders` are the live documents. Changes through the UI or the API to `source`, `presets` and `senders` apply at once; changes to settings marked "Restart" apply on the next start and are reported as `restart_required`. **A hand edit of the file is read only at start: restart the service after editing it.** Export and import (`/api/v1/config/export`, `/import`, buttons in the UI) use the same document; `BROWSER_API_TOKEN` is never exported, and `senders` is not imported (§8.2).
 
 | Key | Default | Restart | Meaning |
 | --- | --- | --- | --- |
@@ -595,7 +596,7 @@ The file is one JSON document, written atomically by the UI and the API (`tmp` +
 | `MXL_CLEANUP_ON_EXIT` | `false` | no | remove the own domain on SIGTERM |
 | `SHUTDOWN_TIMEOUT_S` | 10 | no | SIGTERM budget |
 | `LOG_LEVEL` / `LOG_FORMAT` | `info` / `json` | no | logging (JSON lines to stderr) |
-| `BROWSER_STATE_DIR` | `/config` | yes | all state: config, state, templates, profile |
+| `BROWSER_STATE_DIR` | `/config` | yes | all state: config, state, templates, profile. Second name `STATE_DIR` (environment only); both set and different exits 78 |
 | `BROWSER_CONFIG_FILE` | `<state>/config.json` | yes | the document above |
 | `BROWSER_LABEL` | `Browser` | yes | sender label prefix and group hint |
 | `BROWSER_FORMAT` | `1080p50` | yes | §5.6 |
@@ -624,7 +625,7 @@ The file is one JSON document, written atomically by the UI and the API (`tmp` +
 | `BROWSER_INTERACT_TIMEOUT_S` | 120 | no | control ends after this idle time |
 | `BROWSER_DEVTOOLS` | `false` | yes | DevTools proxy |
 | `BROWSER_DEVTOOLS_PORT` | 9222 | yes | internal DevTools port (loopback) |
-| `BROWSER_API_TOKEN` | empty | yes | optional bearer token (secret) |
+| `BROWSER_API_TOKEN` | empty | yes | optional bearer token (secret). Second name `API_TOKEN` (environment only); both set and different exits 78, without the values in the message |
 | `BROWSER_PROFILE` | `ephemeral` | yes | `ephemeral` (cache in `/tmp`, cleared at start) or `persistent` (`<state>/profile`, cookies and logins survive); in both, Chromium's histogram file lives in `/dev/shm` (§6) |
 | `BROWSER_WEBGPU` | `false` | yes | `true` offers WebGPU (Dawn on Vulkan) to pages; `false` adds `disable-features=WebGPUService,WebGPUBlobCache`, so `navigator.gpu.requestAdapter()` answers null without starting Dawn (the image has no Vulkan driver; a Dawn probe crashed a helper in the M4 soak). It does not stop every probe: the 8 h soak had one "stack smashing detected" in a short-lived helper at the first load of a WebGPU-probing graphic (harmless there, not fixed) |
 | `BROWSER_SERVICE_WORKERS` | `false` | yes | `true` lets pages register service workers; requests of service and shared workers follow the URL policy (use with a NetworkPolicy egress fence); `false` hides `navigator.serviceWorker` and refuses every request of a service or shared worker (§14.3) |
@@ -650,7 +651,7 @@ Prefix `mxl_browser_source_`. Durations in seconds with millisecond buckets.
 | `info` | gauge | `version`, `cef`, `chromium`, `mxl_revision`, `format`, `key_mode` |
 | `render_mode` | gauge | `mode` (`gpu`, `software`) |
 | `render_degraded` | gauge | – (1 when GPU mode was requested but Chromium composites in software) |
-| `grains_total` | counter | `flow` (`video`, `key`) |
+| `grains_total` | counter | `flow` (`video`, `key`; grain periods of the tick, also while the sender is off: see `sender_enabled`) |
 | `repeated_grains_total` | counter | `reason` (`late`, `hold`) |
 | `missed_grains_total` | counter | – |
 | `begin_frames_total` | counter | – |
@@ -697,7 +698,7 @@ Prefix `mxl_browser_source_`. Durations in seconds with millisecond buckets.
 | `preview_frames_dropped_total` | counter | – (preview frames dropped because the client's socket was full or, with `preview_ack`, 2 previews were unanswered, §7.3) |
 | `websocket_stuck_closes_total` | counter | `reason` (`outbox_size`, `outbox_age`, `preview_not_taken`; WebSockets closed because the client did not read, §7.3; 1.3.4) |
 | `devtools_sessions` | gauge | – |
-| `sender_enabled` | gauge | `sender` |
+| `sender_enabled` | gauge | `sender` (0: switched off by IS-05, no flow on the disk, §8.2) |
 | `nmos_registered` | gauge | – (on the Query API now) |
 | `timing_trusted` | gauge | – (1: CLOCK_TAI − CLOCK_REALTIME is 37 s) |
 | `realtime_active` | gauge | – (1: the tick thread runs `SCHED_FIFO`, §2.2) |
@@ -823,7 +824,7 @@ What the platform chart needs (input for the chart type, §21):
 ### 15.4 CI
 
 - `.github/workflows/ci.yaml` on pushes to `main` and on pull requests: `docker buildx build --check`; build with the pinned MXL (cached `/opt/mxl`, key on `MXL_REF`), nmos-cpp and **CEF (the distribution cached with `actions/cache`, key on the CEF version and its SHA-256)**; unit tests; the integration tests of §17 in software mode on a real tmpfs, 720p25 where the runner is too slow for 1080p50; the AMWA run on pull requests.
-- `.github/workflows/container.yaml`: buildx, GHCR, `docker/metadata-action` with `type=semver` (`X.Y.Z`, `X.Y`, `X`) on `vX.Y.Z` tags, `nightly-dev` on `main` (the "dev" tag for the newest build), `git-<sha7>` only from the push to `main`, `latest=false`; a release build fails if its tag exists. Tags are never moved. BuildKit cache `type=gha`.
+- `.github/workflows/container.yaml`: buildx, GHCR, `docker/metadata-action` with `type=semver` (`X.Y.Z` only, no moving `X.Y` or `X`) on `vX.Y.Z` tags, `nightly-dev` on `main` (the "dev" tag for the newest build), `git-<sha7>` only from the push to `main`, `latest=false`; a release build fails if its tag exists. Tags are never moved. BuildKit cache `type=gha`.
 - A version tag `vX.Y.Z` on `main` becomes a GitHub release: the `release` job writes the notes from the CHANGELOG section of that version (`## X.Y.Z` or `## [X.Y.Z]`) with the image digest and attaches the two manifests of `deploy/`. Before the build it checks that the tag matches the version in `CMakeLists.txt`, that the section exists and that the manifests name the version. The codecs variant (`codecs-*` tags) has no GitHub release.
 - Package visibility is set to public once by hand (a workflow step that changed it failed with 404 in the color corrector).
 
@@ -858,7 +859,7 @@ Measured on the target GPUs (A4000, L4) and the lab A16, recorded in `docs/perfo
   - `service-worker.html` and `tests/integration/sw_test.py` (§14.3): no `navigator.serviceWorker` by default, in a page, its iframe and a cross-origin iframe; off, a shared worker's fetch is refused and counted; with `BROWSER_SERVICE_WORKERS=true` (a second container) a worker's allowed fetch arrives, its fetch, import and fetch-event fetch to loopback and the own port are refused and counted.
   - `hang.html` and `kill -9` of the renderer process (`docker exec`): output holds, recovery within `BROWSER_HANG_TIMEOUT_MS` + 5 s and within 5 s after a crash, the process stays up.
   - Template API with a CasparCG-style template (`play`, `update`, `next`, `stop`).
-  - IS-05 enable/disable of each sender; restart restores the enable states.
+  - IS-05 enable/disable of each sender; restart restores the enable states. `sender_test.py` (own containers, `fill_key`, 1 s of history): IS-05, IS-04, status, metric and disk agree after each switch; two readers hold a flow that goes off and on while a reader of another flow loses no grain; `null`, `auto`, foreign ids, staged, scheduled and bulk; restart, kill, new format and import with a sender off; a directory of another domain exits 78.
   - Lifecycle: start → ready (registered) → SIGTERM → exit 143, node gone from the Query API, own domain removed with `MXL_CLEANUP_ON_EXIT=true`, no CEF processes left.
   - Startup refusals: MXL root not tmpfs → 78 with the message; busy web or NMOS port → 75.
 - **NMOS:** `tests/nmos/amwa.sh` runs IS-04-01, IS-05-01, IS-05-02 and BCP-007-03-01.

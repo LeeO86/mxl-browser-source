@@ -103,7 +103,9 @@ namespace mbs::nmos
     struct Node::Impl
     {
         NodeSettings settings;
-        std::function<void(std::string const&, bool)> onEnable;
+        EnableFn onEnable;
+        std::mutex clientMutex;
+        std::map<std::string, std::string> clients; // per own sender id: who made the activation (for the log)
         std::thread thread;
         std::atomic<bool> running{false};
         std::atomic<bool> stopRequested{false};
@@ -131,6 +133,35 @@ namespace mbs::nmos
                 return "audio";
             }
             return {};
+        }
+
+        // Notes the client of a PATCH or bulk POST that can switch an own sender. A scheduled
+        // activation keeps the client that made it: nmos-cpp refuses others until it is cancelled.
+        void rememberClient(::nmos::node_model& model, std::string const& path, std::string const& address)
+        {
+            bool const bulk = path.find("/bulk/senders") != std::string::npos;
+            for (auto const& id : {settings.ids.videoSender, settings.ids.keySender, settings.ids.audioSender})
+            {
+                if (!bulk && path.find("/senders/" + id) == std::string::npos)
+                {
+                    continue;
+                }
+                {
+                    auto const lock = model.read_lock();
+                    auto const found = ::nmos::find_resource(model.connection_resources, us(id));
+                    if (found == model.connection_resources.end())
+                    {
+                        continue;
+                    }
+                    auto const& mode = found->data.at(U("staged")).at(U("activation")).at(U("mode"));
+                    if (mode.is_string() && su(mode.as_string()).rfind("activate_scheduled", 0) == 0)
+                    {
+                        continue;
+                    }
+                }
+                std::lock_guard const lock{clientMutex};
+                clients[id] = address;
+            }
         }
 
         [[nodiscard]] bool initiallyEnabled(std::string const& name) const
@@ -319,10 +350,23 @@ namespace mbs::nmos
                         .on_resolve_auto([this](::nmos::resource const& sender, ::nmos::resource const&, web::json::value& params) {
                             if (params.is_array() && params.size() > 0)
                             {
-                                ::nmos::details::resolve_auto(params.at(0), U("mxl_domain_id"), [this] { return web::json::value::string(us(settings.domainId)); });
-                                // BCP-007-03: a Sender's active parameters never keep "auto" (AMWA IS-05-01 test_11_01).
-                                ::nmos::details::resolve_auto(params.at(0), U("mxl_flow_id"), [&sender] { return sender.data.at(U("flow_id")); });
+                                // BCP-007-03: a Sender takes null as well as "auto", and its active parameters are
+                                // the real ones (AMWA IS-05-01 test_11_01). Other ids do not get here: nmos-cpp
+                                // refuses them with 400 before it stages anything (/constraints).
+                                params.at(0)[U("mxl_domain_id")] = web::json::value::string(us(settings.domainId));
+                                params.at(0)[U("mxl_flow_id")] = sender.data.at(U("flow_id"));
                             }
+                        })
+                        // Not an authorization, everything is allowed: the only hook that sees the client of a request.
+                        .on_validate_authorization([this, &model](::nmos::experimental::scope const&) -> web::http::experimental::listener::route_handler {
+                            return [this, &model](web::http::http_request request, web::http::http_response, utility::string_t const&,
+                                       web::http::experimental::listener::route_parameters const&) {
+                                if (request.method() == web::http::methods::PATCH || request.method() == web::http::methods::POST)
+                                {
+                                    rememberClient(model, su(request.request_uri().path()), su(request.remote_address()));
+                                }
+                                return pplx::task_from_result(true);
+                            };
                         })
                         .on_set_transportfile([](::nmos::resource const&, ::nmos::resource const&, web::json::value& file) { file = web::json::value::null(); })
                         .on_registration_changed([this](web::uri const& uri) {
@@ -337,10 +381,12 @@ namespace mbs::nmos
                             }
                             auto const& active = connection.data.at(U("active"));
                             bool const enabled = active.has_field(U("master_enable")) && active.at(U("master_enable")).as_bool();
-                            log::info("sender_enable", {{"sender", name}, {"enabled", enabled}});
                             if (onEnable)
                             {
-                                onEnable(name, enabled);
+                                std::unique_lock lock{clientMutex};
+                                auto const client = clients[su(connection.id)];
+                                lock.unlock();
+                                onEnable(name, enabled, client);
                             }
                         });
 
@@ -427,7 +473,7 @@ namespace mbs::nmos
         }
     };
 
-    Node::Node(NodeSettings settings, std::function<void(std::string const&, bool)> onEnable)
+    Node::Node(NodeSettings settings, EnableFn onEnable)
         : _impl(std::make_unique<Impl>())
     {
         _impl->settings = std::move(settings);

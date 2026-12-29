@@ -1,5 +1,27 @@
 # Changelog
 
+## [Unreleased]
+
+### Changes to know before the update
+
+- **IS-05 `master_enable: false` now removes the sender's flow from the MXL domain** (SPEC §8.2). Before, the flow stayed on the disk without new grains. `true` creates it again with the same id within a second. Readers have to open the flow again; the other flows go on without a lost grain. A sender that was off before the update stays off after it and then has no flow. After a downgrade to 1.5.0 it also stays off, but its flow is on the disk without new grains.
+- **A directory of another domain ends the start with exit code 78 when `MXL_OUTPUT_DOMAIN_ID` is set** (SPEC §9), and nothing is written there. Before, the function wrote its flows into it. Without that setting it takes over the id in the directory as before. Ids are compared as UUIDs: capital letters make no difference.
+- **`STATE_DIR` and `API_TOKEN` now work** as second names of `BROWSER_STATE_DIR` and `BROWSER_API_TOKEN`. Until now they were ignored: check whether your deployment sets them.
+  - With `API_TOKEN` the API and the web UI ask for the token from now on (401 without it). The log says so at the start (`api_token_required`).
+  - With `STATE_DIR` the function uses that directory. When it is not the old one, the start is without the saved source, presets, graphics and sender states: move the files or remove the setting. When it cannot be created, the start ends with 75.
+  - When both names are set with different values, the start ends with 78. `/config` and `/config/` are the same.
+- **An empty value means not set, for every setting** (SPEC §11): the configuration file counts, then the default. For example, an empty `BROWSER_API_TOKEN` in the environment no longer switches off a token in the file.
+- **An imported configuration no longer switches senders** (`docs/api.md`). Only IS-05 does.
+- **Releases have only the image tag `X.Y.Z`.** The tags `X.Y` and `X` are not moved any more: they stay at their last version. Use the full version or the digest.
+
+### Added and fixed
+
+- `/livez` answers 503 with the name of the thread when a media thread (`tick`, `converter`) has not moved for 10 s; the log has `media_thread_stalled` (SPEC §10.5).
+- Each switch of a sender is logged as `sender_enabled` or `sender_disabled` with the address of the client (before: `sender_enable`). The Status tab shows "off by NMOS".
+- `null` for `mxl_domain_id` or `mxl_flow_id` means the own id, like `"auto"`.
+- The image has a complete list of the third-party software with versions and all licence texts (`/usr/share/doc/mxl-browser-source/`), made during the build by `docker/third-party.sh`.
+- New test `tests/integration/sender_test.py`.
+
 ## 1.5.0 (2026-12-28)
 
 This version brings removed output flows back by itself, protects the saved configuration on a full volume, and keeps the function ready when the NMOS registry is lost.
