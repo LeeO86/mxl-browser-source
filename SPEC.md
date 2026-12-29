@@ -546,7 +546,7 @@ The contract of mxl-webrtc-monitor 1.3.0, mxl-replay 1.4.0 and mxl-color-correct
 
 Precedence: environment > `BROWSER_CONFIG_FILE` (default `/config/config.json`) > defaults. An empty value means not set: the next layer counts. Unknown environment variables are ignored (CI exports `NMOS_CPP_REF`, which once made the multiviewer exit 78). An invalid value exits 78 with the key and the reason; values are never logged when a key is marked secret.
 
-The file is one JSON document, written atomically by the UI and the API (`tmp` + `fsync` + `rename`; a failed write keeps the old file and logs `config_save_failed`) and readable by hand:
+The file is one JSON document, written atomically by the UI and the API (`tmp` + `fsync` + `rename`; a failed write keeps the old file, logs `config_save_failed` and answers 507, `docs/api.md`) and readable by hand:
 
 ```json
 {
@@ -824,8 +824,10 @@ What the platform chart needs (input for the chart type, §21):
 ### 15.4 CI
 
 - `.github/workflows/ci.yaml` on pushes to `main` and on pull requests: `docker buildx build --check`; build with the pinned MXL (cached `/opt/mxl`, key on `MXL_REF`), nmos-cpp and **CEF (the distribution cached with `actions/cache`, key on the CEF version and its SHA-256)**; unit tests; the integration tests of §17 in software mode on a real tmpfs, 720p25 where the runner is too slow for 1080p50; the AMWA run on pull requests.
-- `.github/workflows/container.yaml`: buildx, GHCR, `docker/metadata-action` with `type=semver` (`X.Y.Z` only, no moving `X.Y` or `X`) on `vX.Y.Z` tags, `nightly-dev` on `main` (the "dev" tag for the newest build), `git-<sha7>` only from the push to `main`, `latest=false`; a release build fails if its tag exists. Tags are never moved. BuildKit cache `type=gha`.
-- A version tag `vX.Y.Z` on `main` becomes a GitHub release: the `release` job writes the notes from the CHANGELOG section of that version (`## X.Y.Z` or `## [X.Y.Z]`) with the image digest and attaches the two manifests of `deploy/`. Before the build it checks that the tag matches the version in `CMakeLists.txt`, that the section exists and that the manifests name the version. The codecs variant (`codecs-*` tags) has no GitHub release.
+- `.github/workflows/container.yaml` on `main`: `nightly-dev` (the "dev" tag for the newest build) and `git-<sha7>`. BuildKit cache `type=gha`.
+- The same workflow on a tag `vX.Y.Z`: (1) `docker/release-check.sh`: the tag matches the version in `CMakeLists.txt`, the CHANGELOG has the section (`## X.Y.Z` or `## [X.Y.Z]`), the manifests in `deploy/` name the version, the CEF build with codecs is the same CEF version, and neither image exists (only the registry's answer "not found" counts); (2) the whole `ci.yaml`; (3) both images, normal and with H.264/H.265, pushed by digest without a tag and tested with `tests/integration/ci.sh`; (4) the tags `X.Y.Z` and `X.Y.Z-codecs`, only when both images passed; (5) the GitHub release with the CHANGELOG section, both digests and the two manifests. When a job fails for an outside reason, run the failed jobs again. A tag without `v` starts nothing and is refused when the workflow is started by hand on it.
+- `.github/workflows/container-codecs.yaml` on a tag `codecs-X.Y.Z.N`: a repeat of the codecs image alone, for example with a new CEF build, as `X.Y.Z.N-codecs`, after the same tests. It has no GitHub release.
+- Tags are never moved, and there are no tags `X.Y`, `X`, `codecs` or `latest`.
 - Package visibility is set to public once by hand (a workflow step that changed it failed with 404 in the color corrector).
 
 ## 16. Performance targets

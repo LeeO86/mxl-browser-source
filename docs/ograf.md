@@ -269,6 +269,9 @@ examples. With `BROWSER_API_TOKEN` set it needs the bearer token, like `/api/v1`
 
 ### Error codes
 
+`DELETE /ograf/v1/graphics/{id}` answers 507 when the deletion could not be saved (the state volume is full): the
+graphic is gone until the restart and then back.
+
 The spec lists 200, 404, 500 and 550 for the renderer routes. Two more are kept on purpose instead of being
 folded into 500:
 

@@ -4,11 +4,13 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
+#include <csignal>
 #include <filesystem>
 #include <string>
 #include <mutex>
@@ -179,9 +181,28 @@ TEST_CASE("a large-body route streams its body to a file; other bodies stay limi
     CHECK(send("/upload", 6u << 20).find("HTTP/1.1 200") == 0);
     CHECK(seenSize == (6u << 20));
     CHECK_FALSE(seenFile.empty());
+    for (int i = 0; i < 100 && std::filesystem::exists(seenFile); ++i)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
     CHECK_FALSE(std::filesystem::exists(seenFile)); // removed after the answer
     CHECK(send("/upload", 9u << 20, false).find("HTTP/1.1 413") == 0);
     CHECK(send("/other", 6u << 20, false).find("HTTP/1.1 413") == 0);
+
+    // No room for the body (a limit on the file size stands for the full volume): 507 after the whole
+    // body was read, no file left.
+    rlimit room{};
+    REQUIRE(::getrlimit(RLIMIT_FSIZE, &room) == 0);
+    auto const before = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit const little{1u << 20, room.rlim_max};
+    REQUIRE(::setrlimit(RLIMIT_FSIZE, &little) == 0);
+    seenFile.clear();
+    auto const refused = send("/upload", 6u << 20);
+    ::setrlimit(RLIMIT_FSIZE, &room);
+    std::signal(SIGXFSZ, before);
+    CHECK(refused.find("HTTP/1.1 507 Insufficient Storage") == 0);
+    CHECK(seenFile.empty());
+    CHECK(std::filesystem::is_empty(dir));
     server.stop();
     std::filesystem::remove_all(dir);
 }

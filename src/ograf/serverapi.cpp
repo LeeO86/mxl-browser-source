@@ -30,6 +30,7 @@ namespace mbs::ograf
             case 404: return "Not Found";
             case 405: return "Method Not Allowed";
             case 409: return "Conflict";
+            case 507: return "Insufficient Storage";
             default: return "Bad Request";
             }
         }
@@ -250,8 +251,13 @@ namespace mbs::ograf
                 {
                     ctx.layers.clearWhere(std::nullopt, graphic->id, "");
                 }
-                ctx.library.remove(graphic->id, [&ctx] { return ctx.layers.packagesInUse(); });
+                bool saved = true;
+                ctx.library.remove(graphic->id, [&ctx] { return ctx.layers.packagesInUse(); }, saved);
                 log::info("ograf_delete", {{"id", graphic->id}, {"client", req.peer}});
+                if (!saved)
+                {
+                    return problem(res, 507, "deleted until the restart, but not saved: the state volume is full or cannot be written");
+                }
                 return json(res, 200, picojson::value(picojson::object{}));
             }
             if (p.size() == 3 && p[2] == "thumbnail" && req.method == "GET")

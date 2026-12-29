@@ -174,7 +174,7 @@ namespace mbs::ograf
         auto const files = unpackZip(zipPath, tmp.string(), _limits, error);
         if (!files)
         {
-            return fail(error.starts_with("unpacked size") || error.starts_with("too many") ? 413 : 422, error);
+            return fail(error.starts_with("cannot write") ? 507 : error.starts_with("unpacked size") || error.starts_with("too many") ? 413 : 422, error);
         }
         std::vector<std::string> manifests;
         for (auto const& f : *files)
@@ -233,7 +233,7 @@ namespace mbs::ograf
         fs::rename(tmp, fs::path(packagesDir()) / package, ec);
         if (ec)
         {
-            return fail(500, "cannot store the package: " + ec.message());
+            return fail(507, "cannot store the package: " + ec.message());
         }
         auto const now = isoNow();
         picojson::array graphics;
@@ -262,7 +262,7 @@ namespace mbs::ograf
         collectLocked(inUse);
         if (!saveLocked())
         {
-            return UploadResult{500, picojson::value(picojson::object{{"error", picojson::value("cannot write index.json")}})};
+            return UploadResult{507, picojson::value(picojson::object{{"error", picojson::value("the graphics work until the restart, but the library is not saved: the state volume is full or cannot be written")}})};
         }
         picojson::object body;
         body["package"] = picojson::value(package);
@@ -305,9 +305,10 @@ namespace mbs::ograf
         return std::nullopt;
     }
 
-    bool Library::remove(std::string const& id, InUse const& inUse)
+    bool Library::remove(std::string const& id, InUse const& inUse, bool& saved)
     {
         std::lock_guard lock{_mu};
+        saved = true;
         bool found = false;
         for (auto& g : _graphics)
         {
@@ -321,7 +322,7 @@ namespace mbs::ograf
         {
             log::info("ograf_graphic_removed", {{"id", id}});
             collectLocked(inUse);
-            saveLocked();
+            saved = saveLocked();
         }
         return found;
     }

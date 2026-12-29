@@ -1,8 +1,9 @@
 name: Container (H.264/H.265)
 
-# The image variant with a CEF build that plays H.264 and H.265 (docs/proprietary-codecs.md).
-# A tag codecs-<version> (for example codecs-1.5.0) builds that commit and pushes
-# <version>-codecs. Normal releases (v*.*.*) are not touched.
+# The image variant with a CEF build that plays H.264 and H.265 (docs/proprietary-codecs.md) without
+# a new release. A version tag vX.Y.Z builds X.Y.Z-codecs by itself (container.yaml); this is for a
+# repeat, for example with a new CEF build: a tag codecs-X.Y.Z.N builds that commit and pushes
+# X.Y.Z.N-codecs, after all tests and only when that tag does not exist.
 on:
   push:
     tags: ["codecs-*"]
@@ -16,26 +17,19 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  tests:
+    uses: ./.github/workflows/ci.yaml
+    permissions:
+      contents: read
+
   build-and-push:
+    needs: tests
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
-
-      - id: cef
-        name: Read the CEF build and refuse an existing tag
-        run: |
-          . docker/cef-codecs/cef.env
-          echo "url=${CEF_CODECS_URL}" >> "$GITHUB_OUTPUT"
-          echo "sha1=${CEF_CODECS_SHA1}" >> "$GITHUB_OUTPUT"
-          tag="${GITHUB_REF_NAME#codecs-}-codecs"
-          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
-          if docker manifest inspect "${REGISTRY}/${IMAGE_NAME,,}:${tag}" >/dev/null 2>&1; then
-            echo "image tag ${tag} exists; tags are never moved" >&2
-            exit 1
-          fi
 
       - uses: docker/setup-buildx-action@v3
 
@@ -45,32 +39,44 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - id: meta
-        uses: docker/metadata-action@v5
+      - id: cef
+        name: Read the CEF build and refuse an existing tag
+        run: |
+          tag="${GITHUB_REF_NAME#codecs-}-codecs"
+          if ! [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?-codecs$ ]]; then
+            echo "::error::$GITHUB_REF_NAME is not codecs-X.Y.Z or codecs-X.Y.Z.N"
+            exit 1
+          fi
+          . docker/cef-codecs/cef.env
+          image="${REGISTRY}/${IMAGE_NAME,,}"
+          docker/tag-free.sh "${image}:${tag}"
+          printf '%s\n' "url=${CEF_CODECS_URL}" "sha1=${CEF_CODECS_SHA1}" "tag=${tag}" "image=${image}" >> "$GITHUB_OUTPUT"
+
+      - id: build
+        uses: docker/build-push-action@v6
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=raw,value=${{ steps.cef.outputs.tag }}
-            type=raw,value=codecs
-          flavor: |
-            latest=false
+          context: .
+          file: docker/Dockerfile
+          outputs: type=image,name=${{ steps.cef.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            CEF_URL=${{ steps.cef.outputs.url }}
+            CEF_SHA1=${{ steps.cef.outputs.sha1 }}
           labels: |
             org.opencontainers.image.title=mxl-browser-source (H.264/H.265)
             org.opencontainers.image.description=MXL media function: a web page rendered offscreen with CEF, built with proprietary codecs (H.264, H.265). Codec licensing is the user's responsibility.
             org.opencontainers.image.source=https://github.com/LeeO86/mxl-browser-source
             org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.cef.outputs.tag }}
             org.opencontainers.image.licenses=MIT
             io.dmf.mxl.revision=218ddaa0a08c12ffe75fc475ae65aa3d9eef16d7
-
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: docker/Dockerfile
-          push: true
-          build-args: |
-            CEF_URL=${{ steps.cef.outputs.url }}
-            CEF_SHA1=${{ steps.cef.outputs.sha1 }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=codecs
           cache-to: type=gha,mode=max,scope=codecs
+
+      - name: Test the image, then tag it
+        env:
+          IMAGE: ${{ steps.cef.outputs.image }}
+          TAG: ${{ steps.cef.outputs.tag }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          tests/integration/ci.sh "${IMAGE}@${DIGEST}"
+          docker/tag-image.sh "$IMAGE" "$TAG" "$DIGEST"

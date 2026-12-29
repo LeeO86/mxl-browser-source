@@ -53,5 +53,11 @@ path for `<video>` and MSE (apply after CEF's own patches):
 
 Then `make_distrib` builds the minimal distribution. It is attached to a GitHub
 release of this repository; `docker/cef-codecs/cef.env` names its URL and SHA-1.
-A tag `codecs-<version>` builds the image (`.github/workflows/container-codecs.yaml`):
-`docker/Dockerfile` with `CEF_URL` and `CEF_SHA1` set to that file.
+Every version tag `vX.Y.Z` builds this image too (`.github/workflows/container.yaml`):
+`docker/Dockerfile` with `CEF_URL` and `CEF_SHA1` set to that file. The release names
+both images with their digests. For a repeat without a new release, for example with
+a new CEF build, tag the commit `codecs-X.Y.Z.N`
+(`.github/workflows/container-codecs.yaml`); it makes `X.Y.Z.N-codecs`. An image tag
+that exists is never replaced. When `CEF_VERSION` in `docker/Dockerfile` changes, make
+the CEF build with codecs first and update `cef.env`: the release checks that both are
+the same version.

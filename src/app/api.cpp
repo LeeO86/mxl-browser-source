@@ -64,6 +64,12 @@ namespace mbs::app
             reply(res, status, R"({"error":)" + json(message) + "}");
         }
 
+        // 507: the change is active, but the state volume did not take it.
+        void notSaved(ops::HttpResponse& res)
+        {
+            error(res, 507, "active until the restart, but not saved: the state volume is full or cannot be written");
+        }
+
         // The request body as a JSON object; false (and a 400) when it is not one.
         bool bodyObject(ops::HttpRequest const& req, ops::HttpResponse& res, object& out)
         {
@@ -843,13 +849,9 @@ namespace mbs::app
                     error(res, 409, *why);
                     return;
                 }
-                if (!_doc->setSource(next))
-                {
-                    error(res, 500, "config file cannot be written");
-                    return;
-                }
+                bool const saved = _doc->setSource(next);
                 applySource(previous, next, false);
-                reply(res, 200, sourceJson(next));
+                saved ? reply(res, 200, sourceJson(next)) : notSaved(res);
                 return;
             }
             error(res, 405, "method not allowed");
@@ -886,9 +888,9 @@ namespace mbs::app
                     error(res, 403, "URL refused by the policy: " + verdict.reason);
                     return;
                 }
-                _doc->setSource(next);
+                bool const saved = _doc->setSource(next);
                 applySource(previous, next, true);
-                reply(res, 200, sourceJson(next));
+                saved ? reply(res, 200, sourceJson(next)) : notSaved(res);
                 return;
             }
             if (action == "reload")
@@ -979,8 +981,7 @@ namespace mbs::app
                     error(res, 400, *why);
                     return;
                 }
-                _doc->upsertPreset(preset);
-                reply(res, 201, R"({"name":)" + json(preset.name) + "}");
+                _doc->upsertPreset(preset) ? reply(res, 201, R"({"name":)" + json(preset.name) + "}") : notSaved(res);
                 return;
             }
             error(res, 405, "method not allowed");
@@ -993,7 +994,13 @@ namespace mbs::app
             auto const name = ops::urlDecode(apply ? rest.substr(0, rest.size() - 6) : rest);
             if (method == "DELETE" && !apply)
             {
-                _doc->deletePreset(name) ? reply(res, 204, "") : error(res, 404, "no such preset");
+                bool saved = true;
+                if (!_doc->deletePreset(name, saved))
+                {
+                    error(res, 404, "no such preset");
+                    return;
+                }
+                saved ? reply(res, 204, "") : notSaved(res);
                 return;
             }
             if (method == "POST" && apply)
@@ -1008,9 +1015,9 @@ namespace mbs::app
                             error(res, 409, *why);
                             return;
                         }
-                        _doc->setSource(p.source);
+                        bool const saved = _doc->setSource(p.source);
                         applySource(previous, p.source, true);
-                        reply(res, 200, sourceJson(p.source));
+                        saved ? reply(res, 200, sourceJson(p.source)) : notSaved(res);
                         return;
                     }
                 }
@@ -1165,7 +1172,7 @@ namespace mbs::app
                 }
                 if (!_doc->setSettings(settings))
                 {
-                    error(res, 500, "config file cannot be written");
+                    error(res, 507, "nothing changed: the state volume is full or cannot be written");
                     return;
                 }
                 object out;
@@ -1226,9 +1233,15 @@ namespace mbs::app
                     }
                 }
             }
-            if (auto const why = _doc->importDocument(doc))
+            bool saved = true;
+            if (auto const why = _doc->importDocument(doc, saved))
             {
                 error(res, 400, *why);
+                return;
+            }
+            if (!saved)
+            {
+                error(res, 507, "nothing changed: the state volume is full or cannot be written");
                 return;
             }
             array restart;

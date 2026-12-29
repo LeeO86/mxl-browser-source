@@ -1,6 +1,6 @@
 # HTTP and WebSocket API
 
-Everything is on `WEB_PORT` (default 8160). JSON bodies are UTF-8. Errors are `{"error": "<message>"}` with a 4xx/5xx status. With `BROWSER_API_TOKEN` set, every `/api/v1/…` and `/devtools/…` request needs `Authorization: Bearer <token>`; WebSockets pass it as `?token=<token>` (browsers cannot set headers on a WebSocket). SPEC §10 is the normative description; this file is the exact wire format.
+Everything is on `WEB_PORT` (default 8160). JSON bodies are UTF-8. Errors are `{"error": "<message>"}` with a 4xx/5xx status. **507** means that the state volume is full or cannot be written. A change of the source, a preset or the OGraf library is then active until the restart, but not saved; a change of settings, an import and an upload that does not fit change nothing. The message says which. With `BROWSER_API_TOKEN` set, every `/api/v1/…` and `/devtools/…` request needs `Authorization: Bearer <token>`; WebSockets pass it as `?token=<token>` (browsers cannot set headers on a WebSocket). SPEC §10 is the normative description; this file is the exact wire format.
 
 ## Ops
 

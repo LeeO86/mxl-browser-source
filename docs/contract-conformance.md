@@ -4,7 +4,7 @@ State: version 1.5.0 and the changes under "Unreleased" in the CHANGELOG, contra
 
 The function writes flows and has no MXL inputs.
 
-Gaps: NET-8, HLT-4, STA-2, EXP-1, PRV-1 to PRV-7, WID-8, WID-9, WID-11, RES-6, RT-1, RT-3, RT-5, REL-1, REL-8, REL-9 (and so CON-1).
+Gaps: NET-8, HLT-4, STA-2, EXP-1, PRV-1 to PRV-7, WID-8, WID-9, WID-11, RES-6, RT-1, RT-3, RT-5, REL-8, REL-9 (and so CON-1).
 
 ## 1. Conformance
 
@@ -143,7 +143,7 @@ Gaps: NET-8, HLT-4, STA-2, EXP-1, PRV-1 to PRV-7, WID-8, WID-9, WID-11, RES-6, R
 | STA-8 | met | `BROWSER_OGRAF_DIR`; graphics are referenced by id |
 | STA-9 | met | `tests/unit/test_ograf.cpp`: a layer whose graphic is gone shows an error |
 | STA-10 | met | `<library>/tmp`, emptied at start (`src/ograf/library.cpp`) |
-| STA-11 | met | Lab: full state volume: the old `config.json` stays, `config_save_failed` in the log, media goes on. Limit: the API still answers 201 for the change |
+| STA-11 | met | Lab: full state volume: the old `config.json` stays, `config_save_failed` in the log, media goes on, and the API answers 507 (`tests/unit/test_config.cpp`, `test_ograf.cpp`, `test_httpserver.cpp`) |
 | STA-12 | met | OGraf layers come back loaded, not played; the configured page is loaded |
 | STA-13 | not applicable | No secrets are stored |
 
@@ -242,10 +242,10 @@ Gaps: NET-8, HLT-4, STA-2, EXP-1, PRV-1 to PRV-7, WID-8, WID-9, WID-11, RES-6, R
 
 | Requirement | Status | Evidence or reason |
 | --- | --- | --- |
-| REL-1 | gap | `X.Y.Z` tags are never moved, and there are no short tags `X.Y` and `X`. The tag `codecs` moves to the newest codecs image |
+| REL-1 | met | `X.Y.Z` and `X.Y.Z-codecs` are never moved (`docker/tag-free.sh`), and there are no short tags |
 | REL-2 | met | Versions since 1.0.0 |
 | REL-3 | met | Labels of the image 1.4.0 checked |
-| REL-4 | met | The image build of a tag runs the unit tests; the integration tests and AMWA run in the CI of `main` and of pull requests, not of the tag |
+| REL-4 | met | A version tag runs the whole CI (unit, integration, AMWA) before the images are built, and the integration tests again on both images before they get their tags |
 | REL-5 | met | `tests/integration/ci.sh`, `tests/integration/nmos_test.py`, `tests/unit/test_ids.cpp` |
 | REL-6 | met | README, SPEC, CHANGELOG, LICENSE, THIRD_PARTY_NOTICES, `deploy/` |
 | REL-7 | met | Tracked files searched on 27 December 2026 |
