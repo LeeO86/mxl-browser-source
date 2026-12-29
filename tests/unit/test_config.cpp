@@ -189,6 +189,7 @@ TEST_CASE("STATE_DIR and API_TOKEN are second names, both set and different is r
     CHECK(load({{"BROWSER_STATE_DIR", "/a"}, {"STATE_DIR", "/a"}}, {}, "host").config.stateDir == "/a");
     CHECK(load({{"BROWSER_STATE_DIR", ""}, {"STATE_DIR", "/b"}}, {}, "host").config.stateDir == "/b");
     CHECK(load({{"BROWSER_STATE_DIR", "/a"}, {"STATE_DIR", ""}}, {}, "host").config.stateDir == "/a");
+    CHECK(load({{"BROWSER_STATE_DIR", "/a"}, {"STATE_DIR", "/a/"}}, {}, "host").config.stateDir == "/a"); // the same directory
     CHECK_THROWS_AS(load({{"BROWSER_STATE_DIR", "/a"}, {"STATE_DIR", "/b"}}, {}, "host"), ConfigError);
     CHECK(load({{"API_TOKEN", "one"}}, {{"BROWSER_API_TOKEN", "two"}}, "host").config.apiToken == "one"); // environment first
     try

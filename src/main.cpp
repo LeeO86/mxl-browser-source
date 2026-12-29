@@ -69,6 +69,10 @@ int main(int argc, char** argv)
         document->load();
         loaded = mbs::config::load(env, document->settings(), hostname());
         mbs::log::configure(mbs::log::parseLevel(loaded.config.logLevel), mbs::log::parseFormat(loaded.config.logFormat));
+        if (!loaded.config.apiToken.empty())
+        {
+            mbs::log::info("api_token_required", {{"details", "the API and the web UI ask for the token of BROWSER_API_TOKEN or API_TOKEN"}});
+        }
     }
     catch (mbs::config::ConfigError const& ex)
     {

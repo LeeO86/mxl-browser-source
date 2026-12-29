@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
 #include <set>
 #include <sstream>
@@ -308,7 +309,12 @@ namespace mbs::config
         }
         auto const second = kSecondNames.find(key);
         auto const other = second == kSecondNames.end() ? std::string() : get(second->second);
-        if (!value.empty() && !other.empty() && value != other)
+        // A directory: "/config" and "/config/" are the same.
+        auto const same = [&] {
+            auto const path = [](std::string const& text) { return (std::filesystem::path(text) / "").lexically_normal(); };
+            return value == other || (key == "BROWSER_STATE_DIR" && path(value) == path(other));
+        };
+        if (!value.empty() && !other.empty() && !same())
         {
             throw ConfigError(key, key + " and " + second->second + " are two names of one setting and have different values: set only one");
         }
