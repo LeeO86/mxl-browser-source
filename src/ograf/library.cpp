@@ -174,7 +174,7 @@ namespace mbs::ograf
         auto const files = unpackZip(zipPath, tmp.string(), _limits, error);
         if (!files)
         {
-            return fail(error.starts_with("unpacked size") || error.starts_with("too many") ? 413 : 422, error);
+            return fail(error.starts_with("cannot write") ? 507 : error.starts_with("unpacked size") || error.starts_with("too many") ? 413 : 422, error);
         }
         std::vector<std::string> manifests;
         for (auto const& f : *files)
@@ -233,7 +233,7 @@ namespace mbs::ograf
         fs::rename(tmp, fs::path(packagesDir()) / package, ec);
         if (ec)
         {
-            return fail(500, "cannot store the package: " + ec.message());
+            return fail(507, "cannot store the package: " + ec.message());
         }
         auto const now = isoNow();
         picojson::array graphics;
@@ -259,10 +259,9 @@ namespace mbs::ograf
             log::info("ograf_graphic_added", {{"id", g.id}, {"package", package}, {"replaced", replaced}});
             _graphics.push_back(std::move(g));
         }
-        collectLocked(inUse);
-        if (!saveLocked())
+        if (!collectLocked(inUse))
         {
-            return UploadResult{500, picojson::value(picojson::object{{"error", picojson::value("cannot write index.json")}})};
+            return UploadResult{507, picojson::value(picojson::object{{"error", picojson::value("the graphics work until the restart, but the library is not saved: the state volume is full or cannot be written")}})};
         }
         picojson::object body;
         body["package"] = picojson::value(package);
@@ -305,23 +304,32 @@ namespace mbs::ograf
         return std::nullopt;
     }
 
-    bool Library::remove(std::string const& id, InUse const& inUse)
+    bool Library::remove(std::string const& id, InUse const& inUse, bool& saved)
     {
         std::lock_guard lock{_mu};
+        saved = true;
+        std::string package;
         bool found = false;
         for (auto& g : _graphics)
         {
             if (g.listed && g.id == id)
             {
                 g.listed = false;
+                package = g.package;
                 found = true;
             }
         }
         if (found)
         {
             log::info("ograf_graphic_removed", {{"id", id}});
-            collectLocked(inUse);
-            saveLocked();
+            saved = collectLocked(inUse);
+            if (!saved && std::none_of(_graphics.begin(), _graphics.end(), [&](Graphic const& g) { return g.package == package; }))
+            {
+                // On a full volume the deleted files make the room for the index.
+                std::error_code ec;
+                fs::remove_all(fs::path(packagesDir()) / package, ec);
+                saved = collectLocked(inUse);
+            }
         }
         return found;
     }
@@ -330,13 +338,16 @@ namespace mbs::ograf
     {
         std::lock_guard lock{_mu};
         collectLocked(inUse);
-        saveLocked();
     }
 
-    void Library::collectLocked(InUse const& inUse)
+    bool Library::collectLocked(InUse const& inUse)
     {
         auto const used = inUse ? inUse() : std::set<std::string>{};
         std::erase_if(_graphics, [&](Graphic const& g) { return !g.listed && !used.contains(g.package); });
+        if (!saveLocked())
+        {
+            return false; // the old index still names the packages: a restart needs them
+        }
         std::set<std::string> keep = used;
         for (auto const& g : _graphics)
         {
@@ -351,6 +362,7 @@ namespace mbs::ograf
                 log::info("ograf_package_deleted", {{"package", entry.path().filename().string()}});
             }
         }
+        return true;
     }
 
     std::string Library::filePath(std::string const& package, std::string const& rel) const

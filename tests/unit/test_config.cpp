@@ -222,7 +222,9 @@ TEST_CASE("an import leaves the sender states alone: only IS-05 switches a sende
     REQUIRE(doc.setSender("audio", false));
     picojson::value in;
     REQUIRE(picojson::parse(in, R"({"source":{"url":"https://a.example/"},"senders":{"video":false,"audio":true}})").empty());
-    CHECK_FALSE(doc.importDocument(in));
+    bool saved = false;
+    CHECK_FALSE(doc.importDocument(in, saved));
+    CHECK(saved);
     CHECK(doc.source().url == "https://a.example/");
     CHECK(doc.senders() == std::map<std::string, bool>{{"audio", false}});
     std::filesystem::remove_all(dir);
@@ -248,6 +250,31 @@ TEST_CASE("a full volume keeps the old config document")
     fs::create_symlink("/dev/full", dir / "config.json.tmp");
     CHECK_FALSE(doc.setSender("video", false));
     CHECK(read() == good);
+
+    // Settings and an import are refused as a whole; a source or a preset is active until the restart.
+    auto const full = [&] { fs::create_symlink("/dev/full", dir / "config.json.tmp"); };
+    bool saved = true;
+    full();
+    CHECK_FALSE(doc.setSettings({{"WEB_PORT", "8200"}}));
+    CHECK(doc.settings().empty());
+    picojson::value in;
+    REQUIRE(picojson::parse(in, R"({"settings":{"WEB_PORT":"8200"},"source":{"url":"https://a.example/"},"presets":[{"name":"p"}]})").empty());
+    full();
+    CHECK_FALSE(doc.importDocument(in, saved));
+    CHECK_FALSE(saved);
+    CHECK(doc.settings().empty());
+    CHECK(doc.presets().empty());
+    CHECK(doc.source().url != "https://a.example/");
+    full();
+    CHECK_FALSE(doc.upsertPreset({"p", {}}));
+    CHECK(doc.presets().size() == 1);
+    full();
+    CHECK(doc.deletePreset("p", saved));
+    CHECK_FALSE(saved);
+    CHECK_FALSE(doc.deletePreset("p", saved)); // no such preset, nothing to write
+    CHECK(saved);
+    CHECK(read() == good);
+
     CHECK(doc.setSender("video", false)); // room again
     CHECK(read().find("video") != std::string::npos);
     fs::remove_all(dir);

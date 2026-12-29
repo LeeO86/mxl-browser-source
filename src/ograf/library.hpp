@@ -64,8 +64,9 @@ namespace mbs::ograf
         /// The graphic a layer loaded, also after it was replaced or unlisted.
         [[nodiscard]] std::optional<Graphic> findInPackage(std::string const& package, std::string const& id) const;
 
-        /// Unlists `id`; its files stay while a package in `inUse` needs them. False when unknown.
-        bool remove(std::string const& id, InUse const& inUse);
+        /// Unlists `id`; its files stay while a package in `inUse` needs them. False when unknown;
+        /// `saved` is false when index.json could not be written: the graphic is back after a restart.
+        bool remove(std::string const& id, InUse const& inUse, bool& saved);
         /// Deletes packages that neither a listed graphic nor `inUse` refers to.
         void collect(InUse const& inUse);
 
@@ -76,7 +77,9 @@ namespace mbs::ograf
 
     private:
         bool saveLocked() const;
-        void collectLocked(InUse const& inUse);
+        /// Saves the index without the unused entries, then deletes their packages. False when the write
+        /// failed: then every package stays.
+        bool collectLocked(InUse const& inUse);
 
         std::string _dir;
         RenderInfo _render;

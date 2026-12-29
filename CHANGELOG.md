@@ -12,7 +12,8 @@
   - When both names are set with different values, the start ends with 78. `/config` and `/config/` are the same.
 - **An empty value means not set, for every setting** (SPEC §11): the configuration file counts, then the default. For example, an empty `BROWSER_API_TOKEN` in the environment no longer switches off a token in the file.
 - **An imported configuration no longer switches senders** (`docs/api.md`). Only IS-05 does.
-- **Releases have only the image tag `X.Y.Z`.** The tags `X.Y` and `X` are not moved any more: they stay at their last version. Use the full version or the digest.
+- **Releases have only the image tags `X.Y.Z` and `X.Y.Z-codecs`.** The tags `X.Y`, `X` and `codecs` are not moved any more: they stay at their last version. Use the full version or the digest.
+- **A change that cannot be saved answers 507** (`docs/api.md`). Before, some of these changes answered 200, 201 or 204, others 500. A source, a preset or an OGraf graphic is active until the restart; a change of settings and an import now change nothing at all.
 
 ### Added and fixed
 
@@ -20,6 +21,9 @@
 - Each switch of a sender is logged as `sender_enabled` or `sender_disabled` with the address of the client (before: `sender_enable`). The Status tab shows "off by NMOS".
 - `null` for `mxl_domain_id` or `mxl_flow_id` means the own id, like `"auto"`.
 - The image has a complete list of the third-party software with versions and all licence texts (`/usr/share/doc/mxl-browser-source/`), made during the build by `docker/third-party.sh`.
+- **Every version tag builds both images**, `X.Y.Z` and `X.Y.Z-codecs` (H.264/H.265), only after all tests and never over an existing version. The GitHub release names both digests and is made only when both exist (SPEC §15.4).
+- Replacing an OGraf graphic deletes the old version only after the new library index is saved. Before, both were gone after a restart when the index could not be written.
+- An OGraf upload that does not fit on the volume gets the answer 507. Before, the connection was closed without an answer.
 - New test `tests/integration/sender_test.py`.
 
 ## 1.5.0 (2026-12-28)

@@ -1,5 +1,7 @@
 name: Container
 
+# main: nightly-dev and git-<sha7>. A tag vX.Y.Z: the images X.Y.Z and X.Y.Z-codecs and the GitHub
+# release (SPEC §15.4). Nothing is tagged before every test of both images has passed.
 on:
   push:
     branches: [main]
@@ -15,39 +17,14 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-  build-and-push:
+  main:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
-    outputs:
-      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
-
-      # The tag must match the version the binary reports (project VERSION in CMakeLists.txt), the
-      # CHANGELOG must have its section and the example manifests must name it. A release never
-      # moves a tag that exists already (SPEC §15.4).
-      - name: Check the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          cmake="$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)"
-          if [ "$version" != "$cmake" ]; then
-            echo "::error::tag v$version does not match the CMake version $cmake"
-            exit 1
-          fi
-          if ! awk -v v="$version" '$1 == "##" && ($2 == v || $2 == "[" v "]") { found = 1 } END { exit !found }' CHANGELOG.md; then
-            echo "::error file=CHANGELOG.md::no section '## $version'"
-            exit 1
-          fi
-          for file in deploy/mxl-browser-source.yaml deploy/mxl-browser-source-gpu.yaml; do
-            grep -qF "/mxl-browser-source:${version}" "$file" || { echo "::error file=$file::the image is not version $version"; exit 1; }
-          done
-          if docker manifest inspect "${REGISTRY}/${IMAGE_NAME,,}:${version}" >/dev/null 2>&1; then
-            echo "image tag ${version} exists; tags are never moved" >&2
-            exit 1
-          fi
 
       - uses: docker/setup-buildx-action@v3
 
@@ -62,9 +39,8 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=semver,pattern={{version}}
-            type=raw,value=nightly-dev,enable=${{ github.ref == 'refs/heads/main' }}
-            type=sha,prefix=git-,enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=nightly-dev
+            type=sha,prefix=git-
           flavor: |
             latest=false
           labels: |
@@ -75,8 +51,7 @@ jobs:
             org.opencontainers.image.licenses=MIT
             io.dmf.mxl.revision=218ddaa0a08c12ffe75fc475ae65aa3d9eef16d7
 
-      - id: build
-        uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/Dockerfile
@@ -86,10 +61,149 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # The GitHub release: the CHANGELOG section, the image with its digest, the example manifests.
+  # The tag must be vX.Y.Z and match the version the binary reports (project VERSION in
+  # CMakeLists.txt), the CHANGELOG must have its section, the example manifests must name it, and
+  # neither image may exist: a release never moves a tag.
+  check:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      image: ${{ steps.check.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: check
+        run: docker/release-check.sh "$GITHUB_REF_NAME" "${REGISTRY}/${IMAGE_NAME,,}" | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+
+  tests:
+    needs: check
+    uses: ./.github/workflows/ci.yaml
+    permissions:
+      contents: read
+
+  # Both images, pushed by digest only: without a tag nobody gets them before they are tested.
+  images:
+    needs: [check, tests]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - variant: normal
+            title: mxl-browser-source
+            description: "MXL media function: a web page rendered offscreen with CEF"
+            cache: type=gha
+          - variant: codecs
+            suffix: -codecs
+            title: mxl-browser-source (H.264/H.265)
+            description: "MXL media function: a web page rendered offscreen with CEF, built with proprietary codecs (H.264, H.265). Codec licensing is the user's responsibility."
+            cache: type=gha,scope=codecs
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: cef
+        name: The CEF build with H.264 and H.265
+        if: matrix.variant == 'codecs'
+        run: |
+          . docker/cef-codecs/cef.env
+          printf '%s\n' 'args<<END' "CEF_URL=${CEF_CODECS_URL}" "CEF_SHA1=${CEF_CODECS_SHA1}" END >> "$GITHUB_OUTPUT"
+
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          outputs: type=image,name=${{ needs.check.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          build-args: ${{ steps.cef.outputs.args }}
+          labels: |
+            org.opencontainers.image.title=${{ matrix.title }}
+            org.opencontainers.image.description=${{ matrix.description }}
+            org.opencontainers.image.source=https://github.com/LeeO86/mxl-browser-source
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.check.outputs.version }}${{ matrix.suffix }}
+            org.opencontainers.image.licenses=MIT
+            io.dmf.mxl.revision=218ddaa0a08c12ffe75fc475ae65aa3d9eef16d7
+          cache-from: ${{ matrix.cache }}
+          cache-to: ${{ matrix.cache }},mode=max
+
+      - name: Test the pushed image
+        env:
+          IMAGE: ${{ needs.check.outputs.image }}@${{ steps.build.outputs.digest }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          answer="$(docker run --rm "$IMAGE" --version)"
+          [ "$answer" = "mxl-browser-source $VERSION" ] || { echo "::error::the image reports '$answer'"; exit 1; }
+          tests/integration/ci.sh "$IMAGE"
+
+      - name: Keep the digest
+        run: echo "${{ steps.build.outputs.digest }}" > "digest-${{ matrix.variant }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.variant }}
+          path: digest-${{ matrix.variant }}
+          overwrite: true
+
+  # The tags of both images, only when both are built and tested.
+  publish:
+    needs: [check, images]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      normal: ${{ steps.tag.outputs.normal }}
+      codecs: ${{ steps.tag.outputs.codecs }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          merge-multiple: true
+
+      - id: tag
+        env:
+          IMAGE: ${{ needs.check.outputs.image }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          normal="$(cat digest-normal)"
+          codecs="$(cat digest-codecs)"
+          docker/tag-image.sh "$IMAGE" "$VERSION" "$normal" "$VERSION-codecs" "$codecs"
+          echo "normal=$normal" >> "$GITHUB_OUTPUT"
+          echo "codecs=$codecs" >> "$GITHUB_OUTPUT"
+
+  # The GitHub release: the CHANGELOG section, both images with their digests, the example manifests.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build-and-push
+    needs: [check, publish]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -98,27 +212,35 @@ jobs:
 
       - name: Release notes from CHANGELOG.md
         env:
-          DIGEST: ${{ needs.build-and-push.outputs.digest }}
+          IMAGE: ${{ needs.check.outputs.image }}
+          VERSION: ${{ needs.check.outputs.version }}
+          NORMAL: ${{ needs.publish.outputs.normal }}
+          CODECS: ${{ needs.publish.outputs.codecs }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          image="${REGISTRY}/${IMAGE_NAME,,}"
-          awk -v v="$version" '
+          awk -v v="$VERSION" '
             $1 == "##" { on = ($2 == v || $2 == "[" v "]"); next }
             on { print }
           ' CHANGELOG.md > notes.md
           mxl="$(sed -n 's/^ARG MXL_REF=//p' docker/Dockerfile | head -1)"
           {
             echo
-            echo "## Image"
+            echo "## Images"
             echo
             echo '```'
-            echo "${image}:${version}"
-            echo "${image}@${DIGEST}"
+            echo "${IMAGE}:${VERSION}"
+            echo "${IMAGE}@${NORMAL}"
+            echo '```'
+            echo
+            echo "With H.264 and H.265 (patents: see [docs/proprietary-codecs.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/proprietary-codecs.md)):"
+            echo
+            echo '```'
+            echo "${IMAGE}:${VERSION}-codecs"
+            echo "${IMAGE}@${CODECS}"
             echo '```'
             echo
             echo "Commit ${GITHUB_SHA}, MXL commit ${mxl}."
           } >> notes.md
-          echo "${image}@${DIGEST}" > image-digest.txt
+          printf '%s\n' "${IMAGE}:${VERSION} ${NORMAL}" "${IMAGE}:${VERSION}-codecs ${CODECS}" > image-digest.txt
 
       - name: Create the GitHub release
         env:

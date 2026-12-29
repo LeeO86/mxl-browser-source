@@ -59,23 +59,26 @@ namespace mbs::config
             return _path;
         }
 
-        /// Each setter writes the file atomically. Returns false when the write failed.
+        /// Each setter writes the file atomically. Returns false when the write failed: settings then stay
+        /// as they were; a source, a preset or a sender state is active until the restart.
         bool setSettings(std::map<std::string, std::string> settings);
         bool setSource(Source source);
         bool upsertPreset(Preset preset);
-        bool deletePreset(std::string const& name);
+        /// False when there is no such preset; `saved` tells about the write.
+        bool deletePreset(std::string const& name, bool& saved);
         bool setSender(std::string const& name, bool enabled);
 
         /// The whole document (export). Secrets in `omit` are left out of the settings.
         [[nodiscard]] picojson::value toJson(std::vector<std::string> const& omit = {}) const;
         /// Replaces the document from an export (import) and writes it; the sender states stay as they
-        /// are (only IS-05 switches a sender). Returns an error text.
-        std::optional<std::string> importDocument(picojson::value const& doc);
+        /// are (only IS-05 switches a sender). Returns an error text; `saved` is false when the write failed.
+        /// Nothing is changed in both cases.
+        std::optional<std::string> importDocument(picojson::value const& doc, bool& saved);
 
     private:
         std::optional<std::string> replaceLocked(picojson::value const& doc);
         [[nodiscard]] picojson::value toJsonLocked(std::vector<std::string> const& omit) const;
-        bool saveLocked() const;
+        bool saveLocked(bool active = true) const; // `active`: the change works until the restart when the write fails
 
         mutable std::mutex _mu;
         std::string _path;

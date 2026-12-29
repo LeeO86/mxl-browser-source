@@ -8,6 +8,7 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 
 #include "config/config.hpp"
 #include "ograf/files.hpp"
@@ -179,18 +180,20 @@ namespace mbs::config
         }
     }
 
-    std::optional<std::string> Document::importDocument(picojson::value const& doc)
+    std::optional<std::string> Document::importDocument(picojson::value const& doc, bool& saved)
     {
         std::lock_guard lock{_mu};
-        auto const senders = _senders;
+        saved = true;
+        auto const before = std::tuple{_settings, _source, _presets, _senders};
         if (auto const e = replaceLocked(doc))
         {
             return e;
         }
-        _senders = senders; // only IS-05 switches a sender
-        if (!saveLocked())
+        _senders = std::get<3>(before); // only IS-05 switches a sender
+        saved = saveLocked(false);
+        if (!saved)
         {
-            return std::string("cannot write ") + _path;
+            std::tie(_settings, _source, _presets, _senders) = before;
         }
         return std::nullopt;
     }
@@ -319,8 +322,13 @@ namespace mbs::config
     bool Document::setSettings(std::map<std::string, std::string> settings)
     {
         std::lock_guard lock{_mu};
-        _settings = std::move(settings);
-        return saveLocked();
+        _settings.swap(settings);
+        if (!saveLocked(false))
+        {
+            _settings.swap(settings);
+            return false;
+        }
+        return true;
     }
 
     bool Document::setSource(Source source)
@@ -345,16 +353,18 @@ namespace mbs::config
         return saveLocked();
     }
 
-    bool Document::deletePreset(std::string const& name)
+    bool Document::deletePreset(std::string const& name, bool& saved)
     {
         std::lock_guard lock{_mu};
+        saved = true;
         auto const before = _presets.size();
         std::erase_if(_presets, [&](Preset const& p) { return p.name == name; });
         if (_presets.size() == before)
         {
             return false;
         }
-        return saveLocked();
+        saved = saveLocked();
+        return true;
     }
 
     bool Document::setSender(std::string const& name, bool enabled)
@@ -403,7 +413,7 @@ namespace mbs::config
         return picojson::value(o);
     }
 
-    bool Document::saveLocked() const
+    bool Document::saveLocked(bool active) const
     {
         std::error_code ec;
         auto const dir = std::filesystem::path(_path).parent_path();
@@ -414,7 +424,7 @@ namespace mbs::config
         bool const saved = ograf::writeFileAtomic(_path, toJsonLocked({}).serialize(true));
         if (!saved)
         {
-            log::error("config_save_failed", {{"path", _path}, {"details", "the change works until the restart; the old file is kept"}});
+            log::error("config_save_failed", {{"path", _path}, {"details", active ? "the change works until the restart; the old file is kept" : "nothing changed; the old file is kept"}});
         }
         return saved;
     }

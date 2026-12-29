@@ -119,6 +119,7 @@ namespace mbs::ops
             case 502: return "Bad Gateway";
             case 503: return "Service Unavailable";
             case 504: return "Gateway Timeout";
+            case 507: return "Insufficient Storage";
             case 550: return "Graphic Error"; // OGraf Server API: the graphic's method threw
             default: return "Error";
             }
@@ -512,19 +513,20 @@ namespace mbs::ops
             int const out = ::mkstemp(path.data());
             if (out < 0)
             {
-                writeAll(fd, responseText(HttpResponse{500, "application/json", R"({"error":"cannot store the body"})", {}}));
+                writeAll(fd, responseText(HttpResponse{507, "application/json", R"({"error":"cannot store the upload: the state volume is full or cannot be written"})", {}}));
                 return false;
             }
             std::size_t written = 0;
             bool ok = true;
+            bool stored = true; // false: the volume is full. The rest is read and dropped, so that the client gets the answer
             auto const put = [&](std::string_view data) {
                 data = data.substr(0, length - written);
-                while (ok && !data.empty())
+                written += data.size();
+                while (stored && !data.empty())
                 {
                     ssize_t const n = ::write(out, data.data(), data.size());
-                    ok = n > 0;
-                    data.remove_prefix(ok ? static_cast<std::size_t>(n) : data.size());
-                    written += ok ? static_cast<std::size_t>(n) : 0;
+                    stored = n > 0;
+                    data.remove_prefix(stored ? static_cast<std::size_t>(n) : 0);
                 }
             };
             put(rest);
@@ -551,10 +553,14 @@ namespace mbs::ops
                 put(chunk);
             }
             ::close(out);
-            if (!ok || written < length)
+            if (!ok || !stored || written < length)
             {
                 ::unlink(path.c_str());
-                if (late)
+                if (!stored)
+                {
+                    writeAll(fd, responseText(HttpResponse{507, "application/json", R"({"error":"cannot store the upload: the state volume is full or cannot be written"})", {}}));
+                }
+                else if (late)
                 {
                     writeAll(fd, responseText(HttpResponse{408, "application/json", R"({"error":"the upload took too long"})", {}}));
                 }
