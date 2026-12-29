@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## 1.6.0 (2026-12-29)
+
 ### Changes to know before the update
 
 - **IS-05 `master_enable: false` now removes the sender's flow from the MXL domain** (SPEC §8.2). Before, the flow stayed on the disk without new grains. `true` creates it again with the same id within a second. Readers have to open the flow again; the other flows go on without a lost grain. A sender that was off before the update stays off after it and then has no flow. After a downgrade to 1.5.0 it also stays off, but its flow is on the disk without new grains.

@@ -6,7 +6,7 @@ Part of [mxl-stack](https://github.com/LeeO86/mxl-stack), a collection of open-s
 
 ![mxl-browser-source: a lower third rendered over a transparent background](docs/images/web-ui.png)
 
-**Status: 1.5.0.** [`SPEC.md`](SPEC.md) is the contract, [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) records pins, spike results and deviations, [`docs/api.md`](docs/api.md) is the wire format of the HTTP and WebSocket API, [`docs/contract-conformance.md`](docs/contract-conformance.md) lists what is met of the media function contract.
+**Status: 1.6.0.** [`SPEC.md`](SPEC.md) is the contract, [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) records pins, spike results and deviations, [`docs/api.md`](docs/api.md) is the wire format of the HTTP and WebSocket API, [`docs/contract-conformance.md`](docs/contract-conformance.md) lists what is met of the media function contract.
 
 ## Run it
 

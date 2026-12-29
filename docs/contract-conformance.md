@@ -1,6 +1,6 @@
 # Conformance with the media function contract
 
-State: version 1.5.0 and the changes under "Unreleased" in the CHANGELOG, contract version 1.0 (27 December 2026). "Lab" means checked by hand with this code on one A16 GPU host. Requirements for the platform (PLT) are not listed.
+State: version 1.6.0, contract version 1.0 (27 December 2026). "Lab" means checked by hand with this code on one A16 GPU host. Requirements for the platform (PLT) are not listed.
 
 The function writes flows and has no MXL inputs.
 
